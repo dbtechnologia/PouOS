@@ -1,0 +1,695 @@
+#!/usr/local/bin/python3.12
+"""pouOS — Utilitaire de disque (comme l'Utilitaire de disque du Mac), pour le système ET l'installateur.
+
+  pou-disques                                    disques internes et externes : monter, formater, partitionner
+  pou-disques --installation [--langue CODE] [--disque DISQUE]
+                                                 partitionnement manuel de l'installateur : points de montage,
+                                                 « Préparer pour pouOS », puis « Terminer » (fstab pour l'installation)
+En mode installation, un changement de langue est écrit sur la sortie (« LANGUE code ») : l'installateur entier
+passe dans cette langue. Opérations : /usr/local/libexec/pou-disques-aide (root, entrées vérifiées).
+"""
+import json, os, subprocess, sys
+from PyQt6.QtCore import Qt, QSize, QRectF, QTimer
+from PyQt6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPalette
+from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QListWidget,
+                             QListWidgetItem, QPushButton, QTableWidget, QTableWidgetItem, QHeaderView, QDialog,
+                             QLineEdit, QComboBox, QDoubleSpinBox, QMessageBox, QAbstractItemView, QFrame, QSizePolicy,
+                             QDialogButtonBox, QFormLayout, QScrollArea)
+
+AIDE = ["doas", "-n", "/usr/local/libexec/pou-disques-aide"]
+FSTAB = "/tmp/bsdinstall_etc/fstab"
+PRET = "/tmp/pou-disques-pret"
+LANGUES = ["fr", "ptbr", "pt", "es", "it", "de", "pl", "ja", "en"]
+NOMS = {"fr": "Français", "ptbr": "Português (Brasil)", "pt": "Português (Portugal)", "es": "Español", "it": "Italiano",
+        "de": "Deutsch", "pl": "Polski", "ja": "日本語", "en": "English"}
+
+# --------------------------------------------------------------------------- textes (9 langues : fr ptbr pt es it de pl ja en)
+T = {
+ "titre": ["Utilitaire de disque", "Utilitário de Disco", "Utilitário de Disco", "Utilidad de Discos", "Utility Disco", "Festplattendienstprogramm", "Narzędzie dyskowe", "ディスクユーティリティ", "Disk Utility"],
+ "internes": ["Internes", "Internos", "Internos", "Internos", "Interni", "Intern", "Wewnętrzne", "内蔵", "Internal"],
+ "externes": ["Externes", "Externos", "Externos", "Externos", "Esterni", "Extern", "Zewnętrzne", "外部", "External"],
+ "langue": ["Langue", "Idioma", "Idioma", "Idioma", "Lingua", "Sprache", "Język", "言語", "Language"],
+ "actualiser": ["Actualiser", "Atualizar", "Atualizar", "Actualizar", "Aggiorna", "Aktualisieren", "Odśwież", "更新", "Refresh"],
+ "monter": ["Monter", "Montar", "Montar", "Montar", "Monta", "Aktivieren", "Zamontuj", "マウント", "Mount"],
+ "demonter": ["Démonter", "Desmontar", "Desmontar", "Desmontar", "Smonta", "Auswerfen", "Odmontuj", "取り出す", "Unmount"],
+ "ouvrir": ["Ouvrir", "Abrir", "Abrir", "Abrir", "Apri", "Öffnen", "Otwórz", "開く", "Open"],
+ "effacer": ["Effacer…", "Apagar…", "Apagar…", "Borrar…", "Inizializza…", "Löschen …", "Wymaż…", "消去…", "Erase…"],
+ "partitionner": ["Ajouter une partition…", "Adicionar partição…", "Adicionar partição…", "Añadir partición…", "Aggiungi partizione…", "Partition hinzufügen …", "Dodaj partycję…", "パーティションを追加…", "Add partition…"],
+ "supprimer": ["Supprimer", "Excluir", "Eliminar", "Eliminar", "Elimina", "Entfernen", "Usuń", "削除", "Delete"],
+ "table": ["Nouvelle table…", "Nova tabela…", "Nova tabela…", "Nueva tabla…", "Nuova tabella…", "Neue Tabelle …", "Nowa tablica…", "新しいテーブル…", "New table…"],
+ "renommer": ["Renommer…", "Renomear…", "Mudar o nome…", "Renombrar…", "Rinomina…", "Umbenennen …", "Zmień nazwę…", "名前を変更…", "Rename…"],
+ "point": ["Point de montage…", "Ponto de montagem…", "Ponto de montagem…", "Punto de montaje…", "Punto di montaggio…", "Einhängepunkt …", "Punkt montowania…", "マウントポイント…", "Mount point…"],
+ "preparer": ["Préparer pour pouOS", "Preparar para o pouOS", "Preparar para o pouOS", "Preparar para pouOS", "Prepara per pouOS", "Für pouOS vorbereiten", "Przygotuj dla pouOS", "pouOS 用に準備", "Prepare for pouOS"],
+ "terminer": ["Terminer", "Concluir", "Concluir", "Terminar", "Fine", "Fertig", "Zakończ", "完了", "Done"],
+ "annuler": ["Annuler", "Cancelar", "Cancelar", "Cancelar", "Annulla", "Abbrechen", "Anuluj", "キャンセル", "Cancel"],
+ "c_part": ["Partition", "Partição", "Partição", "Partición", "Partizione", "Partition", "Partycja", "パーティション", "Partition"],
+ "c_nom": ["Nom", "Nome", "Nome", "Nombre", "Nome", "Name", "Nazwa", "名前", "Name"],
+ "c_type": ["Type", "Tipo", "Tipo", "Tipo", "Tipo", "Typ", "Typ", "種類", "Type"],
+ "c_fs": ["Format", "Formato", "Formato", "Formato", "Formato", "Format", "Format", "フォーマット", "Format"],
+ "c_taille": ["Taille", "Tamanho", "Tamanho", "Tamaño", "Dimensione", "Größe", "Rozmiar", "サイズ", "Size"],
+ "c_monte": ["Monté sur", "Montado em", "Montado em", "Montado en", "Montato su", "Eingehängt in", "Zamontowano w", "マウント先", "Mounted at"],
+ "c_point": ["Point de montage", "Ponto de montagem", "Ponto de montagem", "Punto de montaje", "Punto di montaggio", "Einhängepunkt", "Punkt montowania", "マウントポイント", "Mount point"],
+ "libre": ["Espace libre", "Espaço livre", "Espaço livre", "Espacio libre", "Spazio libero", "Freier Speicher", "Wolne miejsce", "空き領域", "Free space"],
+ "sans_table": ["Aucune table de partitions", "Sem tabela de partições", "Sem tabela de partições", "Sin tabla de particiones", "Nessuna tabella delle partizioni", "Keine Partitionstabelle", "Brak tablicy partycji", "パーティションテーブルなし", "No partition table"],
+ "systeme": ["Disque du système en cours : protégé, aucune modification possible.", "Disco do sistema em uso: protegido, nenhuma alteração é possível.", "Disco do sistema em uso: protegido, nenhuma alteração é possível.", "Disco del sistema en uso: protegido, no se puede modificar.", "Disco del sistema in uso: protetto, nessuna modifica possibile.", "Laufwerk des laufenden Systems: geschützt, keine Änderung möglich.", "Dysk działającego systemu: chroniony, zmiany niemożliwe.", "使用中のシステムのディスク:保護されており変更できません。", "Disk of the running system: protected, no changes possible."],
+ "aucun": ["Aucun disque détecté", "Nenhum disco detectado", "Nenhum disco detetado", "No se detectó ningún disco", "Nessun disco rilevato", "Kein Laufwerk erkannt", "Nie wykryto dysków", "ディスクが見つかりません", "No disk detected"],
+ "confirmer": ["Confirmer", "Confirmar", "Confirmar", "Confirmar", "Conferma", "Bestätigen", "Potwierdź", "確認", "Confirm"],
+ "q_effacer": ["Toutes les données de « %s » seront effacées définitivement. Continuer ?", "Todos os dados de “%s” serão apagados definitivamente. Continuar?", "Todos os dados de “%s” serão apagados definitivamente. Continuar?", "Todos los datos de «%s» se borrarán definitivamente. ¿Continuar?", "Tutti i dati di «%s» saranno cancellati definitivamente. Continuare?", "Alle Daten auf „%s“ werden endgültig gelöscht. Fortfahren?", "Wszystkie dane na „%s” zostaną trwale usunięte. Kontynuować?", "「%s」のすべてのデータが完全に消去されます。続けますか?", "All data on “%s” will be permanently erased. Continue?"],
+ "q_table": ["Une nouvelle table efface TOUT le disque « %s » (toutes ses partitions). Continuer ?", "Uma nova tabela apaga TODO o disco “%s” (todas as partições). Continuar?", "Uma nova tabela apaga TODO o disco “%s” (todas as partições). Continuar?", "Una tabla nueva borra TODO el disco «%s» (todas sus particiones). ¿Continuar?", "Una nuova tabella cancella TUTTO il disco «%s» (tutte le partizioni). Continuare?", "Eine neue Tabelle löscht das GESAMTE Laufwerk „%s“ (alle Partitionen). Fortfahren?", "Nowa tablica usuwa CAŁY dysk „%s” (wszystkie partycje). Kontynuować?", "新しいテーブルはディスク「%s」全体(すべてのパーティション)を消去します。続けますか?", "A new table erases the WHOLE disk “%s” (all its partitions). Continue?"],
+ "q_suppr": ["Supprimer la partition « %s » et ses données ?", "Excluir a partição “%s” e seus dados?", "Eliminar a partição “%s” e os seus dados?", "¿Eliminar la partición «%s» y sus datos?", "Eliminare la partizione «%s» e i suoi dati?", "Partition „%s“ samt Daten entfernen?", "Usunąć partycję „%s” i jej dane?", "パーティション「%s」とそのデータを削除しますか?", "Delete partition “%s” and its data?"],
+ "q_preparer": ["pouOS va créer dans l'espace libre sélectionné : démarrage BIOS, partition EFI, échange et système (UFS). Les autres partitions ne sont pas touchées. Continuer ?", "O pouOS vai criar no espaço livre selecionado: boot BIOS, partição EFI, swap e sistema (UFS). As outras partições não são alteradas. Continuar?", "O pouOS vai criar no espaço livre selecionado: arranque BIOS, partição EFI, swap e sistema (UFS). As outras partições não são alteradas. Continuar?", "pouOS creará en el espacio libre seleccionado: arranque BIOS, partición EFI, intercambio y sistema (UFS). Las demás particiones no se tocan. ¿Continuar?", "pouOS creerà nello spazio libero selezionato: avvio BIOS, partizione EFI, swap e sistema (UFS). Le altre partizioni non vengono toccate. Continuare?", "pouOS legt im ausgewählten freien Speicher an: BIOS-Start, EFI-Partition, Auslagerung und System (UFS). Andere Partitionen bleiben unberührt. Fortfahren?", "pouOS utworzy w zaznaczonym wolnym miejscu: rozruch BIOS, partycję EFI, wymianę i system (UFS). Inne partycje pozostaną nietknięte. Kontynuować?", "選択した空き領域に BIOS 起動、EFI パーティション、スワップ、システム (UFS) を作成します。他のパーティションは変更しません。続けますか?", "pouOS will create in the selected free space: BIOS boot, EFI partition, swap and system (UFS). Other partitions are left untouched. Continue?"],
+ "nom_vol": ["Nom", "Nome", "Nome", "Nombre", "Nome", "Name", "Nazwa", "名前", "Name"],
+ "format": ["Format", "Formato", "Formato", "Formato", "Formato", "Format", "Format", "フォーマット", "Format"],
+ "taille_go": ["Taille (Go)", "Tamanho (GB)", "Tamanho (GB)", "Tamaño (GB)", "Dimensione (GB)", "Größe (GB)", "Rozmiar (GB)", "サイズ (GB)", "Size (GB)"],
+ "erreur": ["L'opération a échoué", "A operação falhou", "A operação falhou", "La operación falló", "Operazione non riuscita", "Vorgang fehlgeschlagen", "Operacja nie powiodła się", "操作に失敗しました", "The operation failed"],
+ "admin": ["Un mot de passe d'administrateur est nécessaire (ou le système Live).", "É preciso a senha de administrador (ou o sistema Live).", "É necessária a palavra-passe de administrador (ou o sistema Live).", "Se necesita la contraseña de administrador (o el sistema Live).", "Serve la password di amministratore (o il sistema Live).", "Administratorpasswort erforderlich (oder Live-System).", "Wymagane hasło administratora (lub system Live).", "管理者パスワードが必要です(または Live システム)。", "An administrator password is required (or the Live system)."],
+ "manque_racine": ["Choisissez une partition UFS avec le point de montage « / » (ou « Préparer pour pouOS »).", "Escolha uma partição UFS com o ponto de montagem “/” (ou “Preparar para o pouOS”).", "Escolha uma partição UFS com o ponto de montagem “/” (ou “Preparar para o pouOS”).", "Elija una partición UFS con el punto de montaje «/» (o «Preparar para pouOS»).", "Scegli una partizione UFS con punto di montaggio «/» (o «Prepara per pouOS»).", "Wählen Sie eine UFS-Partition mit dem Einhängepunkt „/“ (oder „Für pouOS vorbereiten“).", "Wybierz partycję UFS z punktem montowania „/” (lub „Przygotuj dla pouOS”).", "マウントポイント「/」の UFS パーティションを選んでください(または「pouOS 用に準備」)。", "Choose a UFS partition with the mount point “/” (or “Prepare for pouOS”)."],
+ "aide_inst": ["Choisissez le disque, puis un espace libre et « Préparer pour pouOS », ou attribuez vous-même les points de montage (« / » obligatoire, « /boot/efi » pour l'UEFI).", "Escolha o disco, depois um espaço livre e “Preparar para o pouOS”, ou defina você mesmo os pontos de montagem (“/” obrigatório, “/boot/efi” para UEFI).", "Escolha o disco, depois um espaço livre e “Preparar para o pouOS”, ou defina os pontos de montagem (“/” obrigatório, “/boot/efi” para UEFI).", "Elija el disco, luego un espacio libre y «Preparar para pouOS», o asigne usted los puntos de montaje («/» obligatorio, «/boot/efi» para UEFI).", "Scegli il disco, poi uno spazio libero e «Prepara per pouOS», oppure assegna i punti di montaggio («/» obbligatorio, «/boot/efi» per UEFI).", "Wählen Sie das Laufwerk, dann freien Speicher und „Für pouOS vorbereiten“ – oder legen Sie die Einhängepunkte selbst fest („/“ Pflicht, „/boot/efi“ für UEFI).", "Wybierz dysk, potem wolne miejsce i „Przygotuj dla pouOS” albo sam przypisz punkty montowania („/” wymagany, „/boot/efi” dla UEFI).", "ディスクを選び、空き領域で「pouOS 用に準備」を押すか、マウントポイントを自分で割り当ててください(「/」必須、UEFI は「/boot/efi」)。", "Choose the disk, then a free space and “Prepare for pouOS”, or assign the mount points yourself (“/” required, “/boot/efi” for UEFI)."],
+ "aucun_point": ["(aucun)", "(nenhum)", "(nenhum)", "(ninguno)", "(nessuno)", "(keiner)", "(brak)", "(なし)", "(none)"],
+ "systeme_sur": ["Disque du système", "Disco do sistema", "Disco do sistema", "Disco del sistema", "Disco di sistema", "Systemlaufwerk", "Dysk systemowy", "システムディスク", "System disk"],
+}
+TYPES_DISQUE = {"nvme": "NVMe", "ssd": "SSD", "hdd": "HDD", "usb": "USB", "sd": "SD", "virtuel": "VM", "optique": "CD/DVD", "inconnu": ""}
+NOMS_FS = {"ufs": "UFS (pouOS/FreeBSD)", "fat32": "MS-DOS (FAT32)", "exfat": "ExFAT", "ntfs": "NTFS (Windows)", "ext4": "ext4 (Linux)",
+           "efi": "EFI (FAT32)", "swap": "Swap"}
+COULEURS_FS = {"ufs": "#5A64D8", "msdosfs": "#2F8CE0", "exfat": "#30A46C", "ntfs": "#E8892B", "ext2fs": "#8E5BD8",
+               "freebsd-swap": "#8B8D98", "efi": "#E6C229", "freebsd-boot": "#D6488A", "zfs": "#0A84FF", "": "#A0A4B4"}
+
+
+def langue_depart():
+    if "--langue" in sys.argv:
+        i = sys.argv.index("--langue")
+        if i + 1 < len(sys.argv) and sys.argv[i + 1] in LANGUES:
+            return sys.argv[i + 1]
+    try:
+        v = open(os.path.expanduser("~/.config/pou/langue")).read().strip()
+        if v in LANGUES:
+            return v
+    except OSError:
+        pass
+    x = os.environ.get("LANG", "fr")
+    return "ptbr" if x.startswith("pt_BR") else (x[:2] if x[:2] in LANGUES else "fr")
+
+
+L = langue_depart()
+
+
+def t(cle):
+    v = T[cle][LANGUES.index(L)]
+    return v if v != "=" else T[cle][1]
+
+
+def octets_lisibles(n):
+    u = ["o", "Ko", "Mo", "Go", "To"] if L == "fr" else ["B", "KB", "MB", "GB", "TB"]
+    x = float(n)
+    for s in u:
+        if x < 1000 or s == u[-1]:
+            return ("%.0f %s" if s in ("o", "B") or x >= 100 else "%.1f %s") % (x, s)
+        x /= 1000
+
+
+def aide(*args):
+    r = subprocess.run(AIDE + list(args), capture_output=True, text=True)
+    return r.returncode, r.stdout.strip(), r.stderr.strip()
+
+
+def sombre():
+    return QApplication.palette().color(QPalette.ColorRole.Window).lightness() < 128
+
+
+def fs_cle(p):
+    if p.get("libre"):
+        return "libre"
+    if p.get("type") in ("freebsd-swap", "efi", "freebsd-boot") and not p.get("fs"):
+        return p["type"]
+    if p.get("type") == "efi":
+        return "efi"
+    return p.get("fs", "")
+
+
+# --------------------------------------------------------------------------- disposition qui passe à la ligne
+from PyQt6.QtWidgets import QLayout
+from PyQt6.QtCore import QRect, QPoint
+
+
+class Flux(QLayout):
+    """Boutons qui passent à la ligne quand la fenêtre est étroite (640×480) au lieu de déborder."""
+    def __init__(self, parent=None, esp=6):
+        super().__init__(parent); self.items = []; self.esp = esp
+        self.setContentsMargins(0, 0, 0, 0)
+
+    def addItem(self, it): self.items.append(it)
+    def count(self): return len(self.items)
+    def itemAt(self, i): return self.items[i] if 0 <= i < len(self.items) else None
+    def takeAt(self, i): return self.items.pop(i) if 0 <= i < len(self.items) else None
+    def expandingDirections(self): return Qt.Orientation(0)
+    def hasHeightForWidth(self): return True
+    def heightForWidth(self, w): return self.ranger(QRect(0, 0, w, 0), False)
+    def sizeHint(self): return self.minimumSize()
+
+    def minimumSize(self):
+        s = QSize()
+        for it in self.items:
+            s = s.expandedTo(it.minimumSize())
+        return s
+
+    def setGeometry(self, r):
+        super().setGeometry(r); self.ranger(r, True)
+
+    def ranger(self, r, poser):
+        x, y, haut = r.x(), r.y(), 0
+        for it in self.items:
+            sh = it.sizeHint()
+            if x + sh.width() > r.right() + 1 and haut > 0:
+                x, y, haut = r.x(), y + haut + self.esp, 0
+            if poser:
+                it.setGeometry(QRect(QPoint(x, y), sh))
+            x += sh.width() + self.esp; haut = max(haut, sh.height())
+        return y + haut - r.y()
+
+
+# --------------------------------------------------------------------------- carte de partitions
+class Carte(QWidget):
+    """Barre des partitions (largeur proportionnelle à la taille, minimum lisible) ; clic = sélection."""
+    def __init__(self, fen):
+        super().__init__()
+        self.fen = fen; self.parts = []; self.sel = -1; self.zones = []
+        self.setMinimumHeight(64); self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def definir(self, parts, sel):
+        self.parts, self.sel = parts, sel; self.update()
+
+    def paintEvent(self, _):
+        p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width() - 2, self.height() - 2
+        tot = sum(max(1, x["octets"]) for x in self.parts) or 1
+        mini = min(36.0, w / max(1, len(self.parts)))
+        larg = [max(mini, w * max(1, x["octets"]) / tot) for x in self.parts]
+        k = w / sum(larg) if larg else 1
+        x0, self.zones = 1.0, []
+        fond_libre = QColor("#3A3E50" if sombre() else "#E3E6EF")
+        for i, part in enumerate(self.parts):
+            lw = larg[i] * k
+            r = QRectF(x0 + 1, 1, max(2.0, lw - 2), h)
+            col = fond_libre if part.get("libre") else QColor(COULEURS_FS.get(fs_cle(part), "#A0A4B4"))
+            p.setBrush(col); p.setPen(Qt.PenStyle.NoPen); p.drawRoundedRect(r, 8, 8)
+            if i == self.sel:
+                p.setPen(QPen(QColor("#FFFFFF" if sombre() else "#1A1C24"), 3)); p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawRoundedRect(r.adjusted(1.5, 1.5, -1.5, -1.5), 7, 7)
+            if lw > 60:
+                p.setPen(QColor("#1A1C24" if part.get("libre") and not sombre() else "#FFFFFF"))
+                nom = t("libre") if part.get("libre") else (part.get("nom") or part.get("etiquette") or part.get("dev", ""))
+                fm = p.fontMetrics()
+                p.drawText(r.adjusted(6, 4, -6, -h / 2), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, fm.elidedText(nom, Qt.TextElideMode.ElideRight, int(lw - 12)))
+                p.drawText(r.adjusted(6, h / 2, -6, -4), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, octets_lisibles(part["octets"]))
+            self.zones.append((x0, x0 + lw)); x0 += lw
+        p.end()
+
+    def mousePressEvent(self, e):
+        x = e.position().x() if hasattr(e, "position") else e.x()
+        for i, (a, b) in enumerate(self.zones):
+            if a <= x < b:
+                self.fen.choisir_partition(i); return
+
+
+# --------------------------------------------------------------------------- dialogues
+class DialogueFormat(QDialog):
+    def __init__(self, parent, titre, outils, avec_taille=0.0, avec_point=False, nom=""):
+        super().__init__(parent)
+        self.setWindowTitle(titre); self.setMinimumWidth(380)
+        f = QFormLayout(self)
+        self.nom = QLineEdit(nom); self.nom.setMaxLength(15); f.addRow(t("nom_vol"), self.nom)
+        self.fmt = QComboBox()
+        for k in ("ufs", "fat32", "exfat", "ntfs", "ext4", "efi", "swap"):
+            if k in ("exfat", "ntfs", "ext4") and not outils.get(k):
+                continue
+            self.fmt.addItem(NOMS_FS[k], k)
+        f.addRow(t("format"), self.fmt)
+        self.taille = None
+        if avec_taille:
+            self.taille = QDoubleSpinBox(); self.taille.setDecimals(1); self.taille.setRange(0.1, avec_taille); self.taille.setValue(avec_taille)
+            f.addRow(t("taille_go"), self.taille)
+        self.point = None
+        if avec_point:
+            self.point = QComboBox(); self.point.setEditable(True)
+            for p in ("", "/", "/home", "/boot/efi", "/usr/local", "/var", "/tmp"):
+                self.point.addItem(p or t("aucun_point"), p)
+            f.addRow(t("c_point"), self.point)
+            self.fmt.currentIndexChanged.connect(self.auto_point)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        bb.button(QDialogButtonBox.StandardButton.Cancel).setText(t("annuler"))
+        bb.accepted.connect(self.accept); bb.rejected.connect(self.reject); f.addRow(bb)
+
+    def auto_point(self):
+        if self.point is not None and self.fmt.currentData() == "efi":
+            self.point.setCurrentIndex(3)
+
+    def valeur_point(self):
+        if self.point is None:
+            return ""
+        d = self.point.currentData()
+        txt = self.point.currentText().strip()
+        return d if d is not None and txt in (t("aucun_point"), d) else (txt if txt.startswith("/") else "")
+
+
+# --------------------------------------------------------------------------- fenêtre
+class Fenetre(QMainWindow):
+    def __init__(self, installation, disque_init=""):
+        super().__init__()
+        self.installation = installation; self.donnees = {"disques": []}; self.points = {}
+        self.disque_init = disque_init
+        ecr = QApplication.primaryScreen()
+        geo = ecr.availableGeometry() if ecr else None
+        ech = max(1.0, ecr.logicalDotsPerInch() / 96.0) if ecr else 1.0
+        lw, lh = (geo.width(), geo.height()) if geo else (1024, 768)
+        self.resize(min(int(960 * ech), lw), min(int(620 * ech), lh - 24))
+        self.setMinimumSize(min(680, lw - 16), min(440, lh - 48))
+        self.setWindowIcon(QIcon.fromTheme("drive-harddisk", QIcon.fromTheme("partitionmanager")))
+        c = QWidget(); self.setCentralWidget(c)
+        h = QHBoxLayout(c); h.setContentsMargins(0, 0, 0, 0); h.setSpacing(0)
+        g = QWidget(); g.setObjectName("barre"); g.setFixedWidth(int((230 if lw >= 900 else 180) * ech))
+        gv = QVBoxLayout(g); gv.setContentsMargins(10, 12, 10, 10)
+        self.liste = QListWidget(); self.liste.setObjectName("liste"); self.liste.setIconSize(QSize(int(28 * ech), int(28 * ech)))
+        self.liste.currentRowChanged.connect(self.choisir_disque)
+        self.liste.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.liste.setTextElideMode(Qt.TextElideMode.ElideRight); self.liste.setWordWrap(False)
+        gv.addWidget(self.liste, 1)
+        lh_ = QHBoxLayout(); self.lbl_langue = QLabel(); lh_.addWidget(self.lbl_langue)
+        self.cb_langue = QComboBox()
+        for code in LANGUES:
+            self.cb_langue.addItem(NOMS[code], code)
+        self.cb_langue.setCurrentIndex(LANGUES.index(L)); self.cb_langue.currentIndexChanged.connect(self.changer_langue)
+        lh_.addWidget(self.cb_langue, 1); gv.addLayout(lh_)
+        h.addWidget(g)
+        zone = QScrollArea(); zone.setWidgetResizable(True); zone.setFrameShape(QFrame.Shape.NoFrame)
+        d = QWidget(); d.setObjectName("contenu"); zone.setWidget(d); h.addWidget(zone, 1)
+        v = QVBoxLayout(d); v.setContentsMargins(22, 16, 22, 16); v.setSpacing(10)
+        tete = QHBoxLayout(); self.icone = QLabel(); tete.addWidget(self.icone)
+        tv = QVBoxLayout(); self.lbl_nom = QLabel(); self.lbl_nom.setObjectName("grand"); self.lbl_info = QLabel(); self.lbl_info.setObjectName("sous")
+        self.lbl_nom.setWordWrap(True); self.lbl_info.setWordWrap(True)
+        tv.addWidget(self.lbl_nom); tv.addWidget(self.lbl_info); tete.addLayout(tv, 1); v.addLayout(tete)
+        self.aide_inst = QLabel(); self.aide_inst.setWordWrap(True); self.aide_inst.setObjectName("sous")
+        self.aide_inst.setVisible(installation); v.addWidget(self.aide_inst)
+        self.carte = Carte(self); v.addWidget(self.carte)
+        self.boutons = QWidget(); self.bl = Flux(self.boutons)
+        self.b = {}
+        cles = ["monter", "ouvrir", "effacer", "partitionner", "supprimer", "renommer", "table"]
+        if installation:
+            cles = ["point", "preparer", "effacer", "partitionner", "supprimer", "table"]
+        for k in cles:
+            b = QPushButton(); b.clicked.connect(getattr(self, "a_" + k)); self.b[k] = b; self.bl.addWidget(b)
+        v.addWidget(self.boutons)
+        self.tab = QTableWidget(0, 6); self.tab.verticalHeader().setVisible(False)
+        self.tab.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.tab.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.tab.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.tab.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.tab.horizontalHeader().setStretchLastSection(True)
+        self.tab.itemSelectionChanged.connect(lambda: self.choisir_partition(self.tab.currentRow(), depuis_table=True))
+        self.tab.setMinimumHeight(int(160 * ech))
+        v.addWidget(self.tab, 1)
+        self.message = QLabel(); self.message.setWordWrap(True); self.message.setObjectName("alerte"); v.addWidget(self.message)
+        bas = QHBoxLayout(); bas.addStretch(1)
+        self.b_actu = QPushButton(); self.b_actu.clicked.connect(self.charger); bas.addWidget(self.b_actu)
+        if installation:
+            self.b_annuler = QPushButton(); self.b_annuler.clicked.connect(self.close); bas.addWidget(self.b_annuler)
+            self.b_fin = QPushButton(); self.b_fin.setObjectName("principal"); self.b_fin.clicked.connect(self.terminer); bas.addWidget(self.b_fin)
+        v.addLayout(bas)
+        self.sel_disque, self.sel_part = -1, -1
+        self.textes()
+        self.appliquer_style()
+        QTimer.singleShot(0, self.charger)
+
+    # ---------------------------------------------------------------- textes et style
+    def textes(self):
+        self.setWindowTitle(t("titre"))
+        self.lbl_langue.setText(t("langue"))
+        for k, b in self.b.items():
+            b.setText(t(k))
+        self.b_actu.setText(t("actualiser"))
+        if self.installation:
+            self.b_annuler.setText(t("annuler")); self.b_fin.setText(t("terminer")); self.aide_inst.setText(t("aide_inst"))
+        cols = ["c_part", "c_nom", "c_type", "c_fs", "c_taille", "c_point" if self.installation else "c_monte"]
+        self.tab.setHorizontalHeaderLabels([t(c) for c in cols])
+        self.remplir_liste(); self.afficher()
+
+    def appliquer_style(self):
+        s = sombre()
+        txt, sous, fond, barre, sel, bord = (("#ECEEF5", "#B6BACB", "#1C1E26", "#252833", "#3B4270", "#3A3E50") if s else
+                                             ("#1A1C24", "#4A4F60", "#F4F6FB", "#E9ECF5", "#D9DDF7", "#DADDE7"))
+        self.setStyleSheet(f"""
+            QWidget {{ font-family: Inter, 'Noto Sans', sans-serif; color: {txt}; }}
+            QMainWindow, #contenu {{ background: {fond}; }}
+            #barre {{ background: {barre}; border-right: 1px solid {bord}; }}
+            QListWidget#liste {{ background: transparent; border: 0; outline: 0; }}
+            QListWidget#liste::item {{ padding: 7px 6px; border-radius: 8px; }}
+            QListWidget#liste::item:selected {{ background: {sel}; color: {txt}; }}
+            QLabel#grand {{ font-size: 20px; font-weight: 700; }}
+            QLabel#sous {{ color: {sous}; }}
+            QLabel#alerte {{ color: {'#FF8A80' if s else '#B42318'}; font-weight: 600; }}
+            QPushButton {{ border: 1px solid {bord}; border-radius: 8px; padding: 7px 12px; background: {barre}; }}
+            QPushButton:hover {{ border-color: #5A64D8; }}
+            QPushButton:disabled {{ color: {sous}; }}
+            QPushButton#principal {{ background: #5A64D8; color: white; border: 0; font-weight: 600; }}
+            QTableWidget {{ background: {barre}; border: 1px solid {bord}; border-radius: 10px; gridline-color: {bord}; }}
+            QHeaderView::section {{ background: {fond}; border: 0; border-bottom: 1px solid {bord}; padding: 6px; font-weight: 600; }}
+            QTableWidget::item:selected {{ background: {sel}; color: {txt}; }}
+        """)
+
+    def changer_langue(self, i):
+        global L
+        L = self.cb_langue.itemData(i)
+        if self.installation:
+            print("LANGUE " + L, flush=True)           # l'installateur entier suit
+        self.textes()
+
+    # ---------------------------------------------------------------- données
+    def charger(self):
+        code, out, err = aide("lister")
+        if code != 0:
+            self.donnees = {"disques": []}; self.message.setText(t("admin") if "doas" in err or code == 1 else (err or t("erreur")))
+        else:
+            try:
+                self.donnees = json.loads(out); self.message.setText("")
+            except ValueError:
+                self.donnees = {"disques": []}
+        # Clé ou carte mémoire formatée sans table de partitions : le système de fichiers occupe tout le disque ;
+        # il apparaît comme une partition (monter, ouvrir, démonter), comme sur le Mac.
+        for d in self.donnees.get("disques", []):
+            st = d.get("sans_table") or {}
+            if not d.get("schema") and st.get("fs"):
+                d["partitions"] = [{"libre": False, "entier": True, "dev": d["disque"], "debut": 0, "secteurs": 0,
+                                    "octets": d["octets"], "type": "", "etiquette": "", "fs": st["fs"],
+                                    "nom": st.get("nom", ""), "monte": st.get("monte", ""), "fs_monte": ""}]
+        self.remplir_liste(); self.afficher()
+
+    def disques(self):
+        return self.donnees.get("disques", [])
+
+    def remplir_liste(self):
+        cle_avant = self.disques()[self.sel_disque]["disque"] if 0 <= self.sel_disque < len(self.disques()) else self.disque_init
+        self.liste.blockSignals(True); self.liste.clear(); self.rangs = []
+        ds = self.disques()
+        if not ds:
+            it = QListWidgetItem(t("aucun")); it.setFlags(Qt.ItemFlag.NoItemFlags); self.liste.addItem(it); self.rangs.append(None)
+        for groupe, externe in (("internes", False), ("externes", True)):
+            membres = [(i, d) for i, d in enumerate(ds) if (d["type"] in ("usb", "sd")) == externe]
+            if not membres:
+                continue
+            tete = QListWidgetItem(t(groupe).upper()); tete.setFlags(Qt.ItemFlag.NoItemFlags)
+            f = tete.font(); f.setPointSizeF(max(7.0, f.pointSizeF() - 1)); f.setBold(True); tete.setFont(f)
+            self.liste.addItem(tete); self.rangs.append(None)
+            for i, d in membres:
+                ic = {"usb": "drive-removable-media-usb", "sd": "media-flash-sd-mmc", "nvme": "drive-harddisk-solidstate",
+                      "ssd": "drive-harddisk-solidstate"}.get(d["type"], "drive-harddisk")
+                it = QListWidgetItem(QIcon.fromTheme(ic, QIcon.fromTheme("drive-harddisk")),
+                                     "%s\n%s" % (d["modele"] or d["disque"], octets_lisibles(d["octets"])))
+                self.liste.addItem(it); self.rangs.append(i)
+        self.liste.blockSignals(False)
+        cible = next((r for r, i in enumerate(self.rangs) if i is not None and ds[i]["disque"] == cle_avant), None)
+        if cible is None:
+            cible = next((r for r, i in enumerate(self.rangs) if i is not None and not ds[i]["systeme"]), None)
+        if cible is None:
+            cible = next((r for r, i in enumerate(self.rangs) if i is not None), None)
+        if cible is not None:
+            self.liste.setCurrentRow(cible)
+
+    def choisir_disque(self, rang):
+        i = self.rangs[rang] if 0 <= rang < len(self.rangs) else None
+        if i is None:
+            return
+        self.sel_disque, self.sel_part = i, -1
+        self.afficher()
+
+    def disque(self):
+        ds = self.disques()
+        return ds[self.sel_disque] if 0 <= self.sel_disque < len(ds) else None
+
+    def partition(self):
+        d = self.disque()
+        return d["partitions"][self.sel_part] if d and 0 <= self.sel_part < len(d["partitions"]) else None
+
+    def choisir_partition(self, i, depuis_table=False):
+        self.sel_part = i
+        d = self.disque()
+        if d:
+            self.carte.definir(d["partitions"], i)
+        if not depuis_table and 0 <= i < self.tab.rowCount():
+            self.tab.blockSignals(True); self.tab.selectRow(i); self.tab.blockSignals(False)
+        self.etats()
+
+    def afficher(self):
+        d = self.disque()
+        if not d:
+            self.lbl_nom.setText(t("aucun") if not self.disques() else ""); self.lbl_info.setText("")
+            self.carte.definir([], -1); self.tab.setRowCount(0); self.etats(); return
+        ic = {"usb": "drive-removable-media-usb", "sd": "media-flash-sd-mmc"}.get(d["type"], "drive-harddisk")
+        self.icone.setPixmap(QIcon.fromTheme(ic, QIcon.fromTheme("drive-harddisk")).pixmap(48, 48))
+        self.lbl_nom.setText(d["modele"] or d["disque"])
+        info = [octets_lisibles(d["octets"]), TYPES_DISQUE.get(d["type"], ""), d["schema"] or t("sans_table"), "/dev/" + d["disque"]]
+        if d["trim"]:
+            info.insert(2, "TRIM")
+        if d["systeme"]:
+            info.append(t("systeme_sur"))
+        self.lbl_info.setText("  ·  ".join(x for x in info if x))
+        parts = d["partitions"]
+        self.carte.definir(parts, self.sel_part)
+        self.tab.setRowCount(len(parts))
+        for r, p in enumerate(parts):
+            if p.get("libre"):
+                vals = ["", t("libre"), "", "", octets_lisibles(p["octets"]), ""]
+            else:
+                dernier = self.points.get(p["dev"], "") if self.installation else p.get("monte", "")
+                vals = [p["dev"], p.get("nom") or p.get("etiquette", ""), p.get("type", ""), p.get("fs", ""),
+                        octets_lisibles(p["octets"]), dernier]
+            for cidx, val in enumerate(vals):
+                it = QTableWidgetItem(val)
+                if cidx == 1 and not p.get("libre"):
+                    it.setIcon(self.pastille(COULEURS_FS.get(fs_cle(p), "#A0A4B4")))
+                self.tab.setItem(r, cidx, it)
+        self.message.setText(t("systeme") if d["systeme"] else self.message.text() if self.message.text() == t("admin") else "")
+        self.etats()
+
+    @staticmethod
+    def pastille(col):
+        from PyQt6.QtGui import QPixmap
+        pm = QPixmap(12, 12); pm.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pm); p.setRenderHint(QPainter.RenderHint.Antialiasing); p.setBrush(QColor(col)); p.setPen(Qt.PenStyle.NoPen)
+        p.drawEllipse(0, 0, 12, 12); p.end()
+        return QIcon(pm)
+
+    def etats(self):
+        d, p = self.disque(), self.partition()
+        modifiable = bool(d) and not d["systeme"]
+        reel = bool(p) and not p.get("libre")
+        libre = bool(p) and p.get("libre")
+        for k, b in self.b.items():
+            on = False
+            if k == "monter":
+                on = reel and bool(p.get("fs")) and p.get("type") not in ("freebsd-swap", "freebsd-boot")
+                b.setText(t("demonter") if reel and p.get("monte") else t("monter"))
+            elif k == "ouvrir":
+                on = reel and bool(p.get("monte"))
+            elif k in ("effacer",):
+                on = modifiable and (reel or (bool(d) and not d["schema"]))
+            elif k in ("partitionner", "preparer"):
+                on = modifiable and libre
+            elif k in ("supprimer", "renommer"):
+                on = modifiable and reel and not p.get("entier")
+            elif k == "table":
+                on = modifiable
+            elif k == "point":
+                on = reel and modifiable
+            b.setEnabled(on)
+
+    # ---------------------------------------------------------------- actions
+    def confirmer(self, texte):
+        return QMessageBox.question(self, t("confirmer"), texte) == QMessageBox.StandardButton.Yes
+
+    def faire(self, *args):
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            code, out, err = aide(*args)
+        finally:
+            QApplication.restoreOverrideCursor()
+        if code != 0:
+            QMessageBox.warning(self, t("erreur"), err or t("admin"))
+        return code == 0, out
+
+    def a_monter(self):
+        p = self.partition()
+        if p.get("monte"):
+            self.faire("demonter", p["dev"])
+        else:
+            ok, point = self.faire("monter", p["dev"])
+            if ok and point:
+                subprocess.Popen(["xdg-open", point], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.charger()
+
+    def a_ouvrir(self):
+        subprocess.Popen(["xdg-open", self.partition()["monte"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def a_effacer(self):
+        d, p = self.disque(), self.partition()
+        if d and not d["schema"] and (not p or p.get("libre")):
+            return self.a_table()
+        if p.get("entier"):                      # disque entier sans table : effacer = nouvelle table, puis partitions
+            return self.a_table()
+        dlg = DialogueFormat(self, t("effacer").rstrip("…"), self.donnees.get("outils", {}), nom=p.get("nom", "") or "")
+        if dlg.exec() and self.confirmer(t("q_effacer") % (p.get("nom") or p["dev"])):
+            self.faire("formater", p["dev"], dlg.fmt.currentData(), dlg.nom.text().strip())
+            self.charger()
+
+    def a_partitionner(self):
+        d, p = self.disque(), self.partition()
+        go = round(p["octets"] / 1e9, 1)
+        dlg = DialogueFormat(self, t("partitionner").rstrip("…"), self.donnees.get("outils", {}), avec_taille=max(0.1, go),
+                             avec_point=self.installation)
+        if not dlg.exec():
+            return
+        fmt = dlg.fmt.currentData()
+        typ = {"ufs": "freebsd-ufs", "swap": "freebsd-swap", "efi": "efi", "ext4": "linux-data"}.get(fmt, "ms-basic-data")
+        mio = 0 if dlg.taille.value() >= go - 0.05 else int(dlg.taille.value() * 1000 ** 3 / 1024 ** 2)
+        ok, dev = self.faire("ajouter", d["disque"], typ, str(mio), dlg.nom.text().strip().replace(" ", "_"))
+        if ok and dev:
+            if fmt != "swap" or True:
+                self.faire("formater", dev, fmt, dlg.nom.text().strip())
+            pt = dlg.valeur_point()
+            if self.installation and (pt or fmt == "swap"):
+                self.points[dev] = "none" if fmt == "swap" else pt
+        self.charger()
+
+    def a_supprimer(self):
+        p = self.partition()
+        if self.confirmer(t("q_suppr") % (p.get("nom") or p["dev"])):
+            self.faire("supprimer", p["dev"]); self.points.pop(p["dev"], None); self.charger()
+
+    def a_renommer(self):
+        from PyQt6.QtWidgets import QInputDialog
+        p = self.partition()
+        nom, ok = QInputDialog.getText(self, t("renommer").rstrip("…"), t("nom_vol"), text=p.get("etiquette", ""))
+        if ok:
+            self.faire("renommer", p["dev"], nom.strip().replace(" ", "_")); self.charger()
+
+    def a_table(self):
+        d = self.disque()
+        if not self.confirmer(t("q_table") % (d["modele"] or d["disque"])):
+            return
+        self.faire("table", d["disque"], "gpt")
+        self.points = {k: v for k, v in self.points.items() if not k.startswith(d["disque"])}
+        self.charger()
+
+    def a_point(self):
+        from PyQt6.QtWidgets import QInputDialog
+        p = self.partition()
+        choix = [t("aucun_point"), "/", "/home", "/boot/efi", "/usr/local", "/var", "/tmp", "swap"]
+        actuel = self.points.get(p["dev"], "")
+        val, ok = QInputDialog.getItem(self, t("point").rstrip("…"), p["dev"], choix,
+                                       choix.index(actuel) if actuel in choix else (7 if actuel == "none" else 0), True)
+        if ok:
+            val = val.strip()
+            if val == t("aucun_point") or not val:
+                self.points.pop(p["dev"], None)
+            elif val == "swap":
+                self.points[p["dev"]] = "none"
+            elif val.startswith("/"):
+                self.points[p["dev"]] = val
+            self.afficher()
+
+    def a_preparer(self):
+        d, p = self.disque(), self.partition()
+        if not self.confirmer(t("q_preparer")):
+            return
+        if not d["schema"]:
+            self.faire("table", d["disque"], "gpt"); self.charger(); d = self.disque()
+        ram_go = max(1, round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1024 ** 3))
+        libre_go = p["octets"] / 1e9 if p else 0
+        a_efi = any(x.get("type") == "efi" for x in d["partitions"])
+        a_boot = any(x.get("type") == "freebsd-boot" for x in d["partitions"])
+        etapes = []
+        if d["schema"] == "GPT" and not a_boot:
+            etapes.append(("freebsd-boot", "1", "", None))           # démarrage BIOS (512 Kio arrondis à 1 Mio)
+        if not a_efi:
+            etapes.append(("efi", "260", "EFISYS", "efi"))
+        swap_go = min(8, ram_go) if libre_go > 40 else (2 if libre_go > 16 else 0)
+        if swap_go:
+            etapes.append(("freebsd-swap", str(swap_go * 1024), "pouswap", "swap"))
+        etapes.append(("freebsd-ufs", "0", "pouOS", "ufs"))
+        for typ, mio, nom, fmt in etapes:
+            ok, dev = self.faire("ajouter", d["disque"], typ, mio, nom)
+            if not ok:
+                break
+            if fmt:
+                self.faire("formater", dev, fmt, nom)
+            if fmt == "efi":
+                self.points[dev] = "/boot/efi"
+            elif fmt == "swap":
+                self.points[dev] = "none"
+            elif fmt == "ufs":
+                self.points[dev] = "/"
+        if a_efi:
+            efi = next(x for x in d["partitions"] if x.get("type") == "efi")
+            self.points.setdefault(efi["dev"], "/boot/efi")
+        self.charger()
+
+    def terminer(self):
+        if "/" not in self.points.values():
+            QMessageBox.warning(self, t("titre"), t("manque_racine")); return
+        fsmap = {}
+        for d in self.disques():
+            for p in d["partitions"]:
+                if not p.get("libre"):
+                    fsmap[p["dev"]] = (p.get("fs", ""), p.get("type", ""))
+        uuids = {}                     # nom stable /dev/gptid/… : le système démarre même si le disque change de nom
+        for d in self.disques():       # (clé USB, carte SD, disque externe branché sur un autre port ou un autre PC)
+            try:
+                out = subprocess.run(["gpart", "list", d["disque"]], capture_output=True, text=True, timeout=10).stdout
+            except (OSError, subprocess.TimeoutExpired):
+                out = ""
+            nom = None
+            for l in out.splitlines():
+                l = l.strip()
+                if l.startswith(("1. Name:", "2. Name:", "3. Name:", "4. Name:", "5. Name:", "6. Name:", "7. Name:", "8. Name:", "9. Name:")) or l.startswith("Name:"):
+                    nom = l.split(":", 1)[1].strip()
+                elif l.startswith("rawuuid:") and nom:
+                    uuids[nom] = l.split(":", 1)[1].strip()
+        def stable(dev):
+            return "/dev/gptid/" + uuids[dev] if dev in uuids else "/dev/" + dev
+        lignes = []
+        ordre = sorted(self.points.items(), key=lambda kv: (kv[1] == "none", kv[1].count("/"), kv[1]))
+        for dev, pt in ordre:
+            fs, typ = fsmap.get(dev, ("", ""))
+            if pt == "none":
+                lignes.append(f"{stable(dev)}\tnone\tswap\tsw\t0\t0")
+            elif pt == "/boot/efi" or fs == "msdosfs":
+                lignes.append(f"{stable(dev)}\t{pt}\tmsdosfs\trw\t2\t2")
+            elif fs == "ufs":
+                lignes.append(f"{stable(dev)}\t{pt}\tufs\trw\t{1 if pt == '/' else 2}\t{1 if pt == '/' else 2}")
+            elif fs == "ext2fs":
+                lignes.append(f"{stable(dev)}\t{pt}\text2fs\trw\t2\t2")
+            else:
+                lignes.append(f"{stable(dev)}\t{pt}\t{fs or 'ufs'}\trw\t2\t2")
+        os.makedirs(os.path.dirname(FSTAB), exist_ok=True)
+        with open(FSTAB, "w") as f:
+            f.write("# Device\tMountpoint\tFStype\tOptions\tDump\tPass#\n" + "\n".join(lignes) + "\n")
+        racine = next(dev for dev, pt in self.points.items() if pt == "/")
+        with open(PRET, "w") as f:
+            f.write(racine.rstrip("0123456789").rstrip("ps") + "\n")
+        print("PRET " + racine, flush=True)
+        self.termine = True
+        self.close()
+
+
+def main():
+    app = QApplication(sys.argv)
+    app.setDesktopFileName("pou-disques"); app.setApplicationName("pouOS")
+    app.setFont(QFont("Inter", 10))
+    inst = "--installation" in sys.argv
+    disque = sys.argv[sys.argv.index("--disque") + 1] if "--disque" in sys.argv and sys.argv.index("--disque") + 1 < len(sys.argv) else ""
+    w = Fenetre(inst, disque); w.termine = False
+    w.show()
+    r = app.exec()
+    sys.exit(0 if (not inst or w.termine) else 1)
+
+
+if __name__ == "__main__":
+    main()

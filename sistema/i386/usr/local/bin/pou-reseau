@@ -1,0 +1,439 @@
+#!/usr/local/bin/python3.12
+"""pouOS — menu Réseau de la barre du haut (comme le menu Wi-Fi du Mac).
+
+Icône dans la barre : clic = liste des réseaux Wi-Fi visibles, réseau actuel,
+câble Ethernet, partage de connexion USB du téléphone, Bluetooth.
+Choisir un réseau protégé demande le mot de passe ; il est mémorisé
+(wpa_supplicant.conf) pour les connexions suivantes.
+
+Le Wi-Fi est piloté avec wpa_cli (groupe operator, sans mot de passe).
+Les opérations privilégiées passent par /usr/local/libexec/pou-reseau-aide.
+"""
+import os, re, subprocess, sys
+from PyQt6.QtCore import QTimer, Qt, QSize
+from PyQt6.QtGui import QIcon, QAction, QCursor
+from PyQt6.QtWidgets import (QApplication, QSystemTrayIcon, QMenu, QInputDialog, QLineEdit, QMessageBox)
+
+AIDE = ["doas", "-n", "/usr/local/libexec/pou-reseau-aide"]
+VPN = ["doas", "-n", "/usr/local/libexec/pou-vpn"]
+WLAN = "wlan0"
+
+
+def langue():
+    for f in ("/var/run/pou-langue",):
+        try:
+            return open(f).read().strip()
+        except OSError:
+            pass
+    l = os.environ.get("LANG", "fr")
+    if l.startswith("pt_BR"): return "ptbr"
+    return l[:2]
+
+
+T = {
+ "fr": dict(wifi="Wi-Fi", on="Activer le Wi-Fi", off="Désactiver le Wi-Fi", reseaux="Réseaux disponibles",
+            autre="Autre réseau…", reglages="Réglages réseau…", aucun="Aucun réseau trouvé",
+            cherche="Recherche…", mdp="Mot de passe pour « %s »", connexion="Connexion à « %s »…",
+            connecte="Connecté à « %s »", echec="Impossible de se connecter à « %s »",
+            nom="Nom du réseau (SSID)", cable="Ethernet", usb="Partage USB du téléphone",
+            actif="connecté", inactif="non connecté", bt="Bluetooth", bt_chercher="Rechercher des appareils",
+            bt_associer="Associer", bt_oublier="Oublier", bt_aucun="Aucun adaptateur Bluetooth",
+            bt_ok="Appareil associé", bt_note="Claviers, souris et manettes. Mettez l'appareil en mode association.",
+            sans_carte="Aucune carte Wi-Fi détectée", oublier="Oublier ce réseau", rejoindre="Rejoindre",
+            fermer="Fermer", montrer="Afficher le mot de passe", deconnecte="Non connecté"),
+ "ptbr": dict(wifi="Wi-Fi", on="Ativar Wi-Fi", off="Desativar Wi-Fi", reseaux="Redes disponíveis",
+            autre="Outra rede…", reglages="Ajustes de rede…", aucun="Nenhuma rede encontrada",
+            cherche="Procurando…", mdp="Senha para “%s”", connexion="Conectando a “%s”…",
+            connecte="Conectado a “%s”", echec="Não foi possível conectar a “%s”",
+            nom="Nome da rede (SSID)", cable="Ethernet", usb="Internet via USB do celular",
+            actif="conectado", inactif="desconectado", bt="Bluetooth", bt_chercher="Procurar dispositivos",
+            bt_associer="Parear", bt_oublier="Esquecer", bt_aucun="Nenhum adaptador Bluetooth",
+            bt_ok="Dispositivo pareado", bt_note="Teclados, mouses e controles. Coloque o dispositivo em modo de pareamento.",
+            sans_carte="Nenhuma placa Wi-Fi detectada", oublier="Esquecer esta rede", rejoindre="Conectar",
+            fermer="Fechar", montrer="Mostrar senha", deconnecte="Desconectado"),
+ "pt": dict(wifi="Wi-Fi", on="Ativar Wi-Fi", off="Desativar Wi-Fi", reseaux="Redes disponíveis",
+            autre="Outra rede…", reglages="Definições de rede…", aucun="Nenhuma rede encontrada",
+            cherche="A procurar…", mdp="Palavra-passe para “%s”", connexion="A ligar a “%s”…",
+            connecte="Ligado a “%s”", echec="Não foi possível ligar a “%s”",
+            nom="Nome da rede (SSID)", cable="Ethernet", usb="Partilha USB do telemóvel",
+            actif="ligado", inactif="desligado", bt="Bluetooth", bt_chercher="Procurar dispositivos",
+            bt_associer="Emparelhar", bt_oublier="Esquecer", bt_aucun="Nenhum adaptador Bluetooth",
+            bt_ok="Dispositivo emparelhado", bt_note="Teclados, ratos e comandos. Coloque o dispositivo em modo de emparelhamento.",
+            sans_carte="Nenhuma placa Wi-Fi detetada", oublier="Esquecer esta rede", rejoindre="Ligar",
+            fermer="Fechar", montrer="Mostrar palavra-passe", deconnecte="Desligado"),
+ "es": dict(wifi="Wi-Fi", on="Activar Wi-Fi", off="Desactivar Wi-Fi", reseaux="Redes disponibles",
+            autre="Otra red…", reglages="Ajustes de red…", aucun="No se encontraron redes",
+            cherche="Buscando…", mdp="Contraseña para «%s»", connexion="Conectando a «%s»…",
+            connecte="Conectado a «%s»", echec="No se pudo conectar a «%s»",
+            nom="Nombre de la red (SSID)", cable="Ethernet", usb="Internet por USB del móvil",
+            actif="conectado", inactif="desconectado", bt="Bluetooth", bt_chercher="Buscar dispositivos",
+            bt_associer="Vincular", bt_oublier="Olvidar", bt_aucun="No hay adaptador Bluetooth",
+            bt_ok="Dispositivo vinculado", bt_note="Teclados, ratones y mandos. Ponga el dispositivo en modo de vinculación.",
+            sans_carte="No se detectó tarjeta Wi-Fi", oublier="Olvidar esta red", rejoindre="Conectar",
+            fermer="Cerrar", montrer="Mostrar contraseña", deconnecte="Desconectado"),
+ "it": dict(wifi="Wi-Fi", on="Attiva Wi-Fi", off="Disattiva Wi-Fi", reseaux="Reti disponibili",
+            autre="Altra rete…", reglages="Impostazioni di rete…", aucun="Nessuna rete trovata",
+            cherche="Ricerca…", mdp="Password per «%s»", connexion="Connessione a «%s»…",
+            connecte="Connesso a «%s»", echec="Impossibile connettersi a «%s»",
+            nom="Nome della rete (SSID)", cable="Ethernet", usb="Tethering USB del telefono",
+            actif="connesso", inactif="non connesso", bt="Bluetooth", bt_chercher="Cerca dispositivi",
+            bt_associer="Abbina", bt_oublier="Dimentica", bt_aucun="Nessun adattatore Bluetooth",
+            bt_ok="Dispositivo abbinato", bt_note="Tastiere, mouse e controller. Metti il dispositivo in modalità abbinamento.",
+            sans_carte="Nessuna scheda Wi-Fi rilevata", oublier="Dimentica questa rete", rejoindre="Connetti",
+            fermer="Chiudi", montrer="Mostra password", deconnecte="Non connesso"),
+ "de": dict(wifi="WLAN", on="WLAN aktivieren", off="WLAN deaktivieren", reseaux="Verfügbare Netzwerke",
+            autre="Anderes Netzwerk…", reglages="Netzwerkeinstellungen…", aucun="Keine Netzwerke gefunden",
+            cherche="Suche…", mdp="Passwort für „%s“", connexion="Verbinde mit „%s“…",
+            connecte="Verbunden mit „%s“", echec="Verbindung mit „%s“ fehlgeschlagen",
+            nom="Netzwerkname (SSID)", cable="Ethernet", usb="USB-Tethering (Telefon)",
+            actif="verbunden", inactif="nicht verbunden", bt="Bluetooth", bt_chercher="Geräte suchen",
+            bt_associer="Koppeln", bt_oublier="Entfernen", bt_aucun="Kein Bluetooth-Adapter",
+            bt_ok="Gerät gekoppelt", bt_note="Tastaturen, Mäuse und Controller. Gerät in den Kopplungsmodus versetzen.",
+            sans_carte="Keine WLAN-Karte erkannt", oublier="Dieses Netzwerk entfernen", rejoindre="Verbinden",
+            fermer="Schließen", montrer="Passwort anzeigen", deconnecte="Nicht verbunden"),
+ "pl": dict(wifi="Wi-Fi", on="Włącz Wi-Fi", off="Wyłącz Wi-Fi", reseaux="Dostępne sieci",
+            autre="Inna sieć…", reglages="Ustawienia sieci…", aucun="Nie znaleziono sieci",
+            cherche="Wyszukiwanie…", mdp="Hasło do „%s”", connexion="Łączenie z „%s”…",
+            connecte="Połączono z „%s”", echec="Nie można połączyć z „%s”",
+            nom="Nazwa sieci (SSID)", cable="Ethernet", usb="Udostępnianie USB z telefonu",
+            actif="połączono", inactif="brak połączenia", bt="Bluetooth", bt_chercher="Szukaj urządzeń",
+            bt_associer="Paruj", bt_oublier="Zapomnij", bt_aucun="Brak adaptera Bluetooth",
+            bt_ok="Urządzenie sparowane", bt_note="Klawiatury, myszy i pady. Włącz tryb parowania w urządzeniu.",
+            sans_carte="Nie wykryto karty Wi-Fi", oublier="Zapomnij tę sieć", rejoindre="Połącz",
+            fermer="Zamknij", montrer="Pokaż hasło", deconnecte="Brak połączenia"),
+ "ja": dict(wifi="Wi-Fi", on="Wi-Fiをオン", off="Wi-Fiをオフ", reseaux="利用可能なネットワーク",
+            autre="その他のネットワーク…", reglages="ネットワーク設定…", aucun="ネットワークが見つかりません",
+            cherche="検索中…", mdp="「%s」のパスワード", connexion="「%s」に接続中…",
+            connecte="「%s」に接続しました", echec="「%s」に接続できません",
+            nom="ネットワーク名 (SSID)", cable="Ethernet", usb="USBテザリング",
+            actif="接続済み", inactif="未接続", bt="Bluetooth", bt_chercher="デバイスを検索",
+            bt_associer="ペアリング", bt_oublier="削除", bt_aucun="Bluetoothアダプタがありません",
+            bt_ok="ペアリングしました", bt_note="キーボード、マウス、コントローラ。デバイスをペアリングモードにしてください。",
+            sans_carte="Wi-Fiカードが見つかりません", oublier="このネットワークを削除", rejoindre="接続",
+            fermer="閉じる", montrer="パスワードを表示", deconnecte="未接続"),
+ "en": dict(wifi="Wi-Fi", on="Turn Wi-Fi On", off="Turn Wi-Fi Off", reseaux="Available networks",
+            autre="Other network…", reglages="Network settings…", aucun="No networks found",
+            cherche="Searching…", mdp="Password for “%s”", connexion="Connecting to “%s”…",
+            connecte="Connected to “%s”", echec="Could not connect to “%s”",
+            nom="Network name (SSID)", cable="Ethernet", usb="Phone USB tethering",
+            actif="connected", inactif="not connected", bt="Bluetooth", bt_chercher="Search for devices",
+            bt_associer="Pair", bt_oublier="Forget", bt_aucun="No Bluetooth adapter",
+            bt_ok="Device paired", bt_note="Keyboards, mice and game controllers. Put the device in pairing mode.",
+            sans_carte="No Wi-Fi card detected", oublier="Forget this network", rejoindre="Join",
+            fermer="Close", montrer="Show password", deconnecte="Not connected"),
+}
+VPN_T = {'fr': ('VPN', 'Activer le VPN gratuit (Riseup)', 'Désactiver le VPN', 'Autres VPN', 'Importer une configuration VPN…', 'Bloquer Internet sans VPN', 'Connexion au VPN…', 'VPN connecté : %s', 'Échec du VPN (voir /var/log/pou-vpn.log)', 'VPN désactivé'), 'ptbr': ('VPN', 'Ativar VPN gratuita (Riseup)', 'Desativar VPN', 'Outras VPNs', 'Importar configuração de VPN…', 'Bloquear internet sem VPN', 'Conectando à VPN…', 'VPN conectada: %s', 'Falha na VPN (veja /var/log/pou-vpn.log)', 'VPN desativada'), 'pt': ('VPN', 'Ativar VPN gratuita (Riseup)', 'Desativar VPN', 'Outras VPN', 'Importar configuração de VPN…', 'Bloquear Internet sem VPN', 'A ligar à VPN…', 'VPN ligada: %s', 'Falha na VPN (ver /var/log/pou-vpn.log)', 'VPN desativada'), 'es': ('VPN', 'Activar VPN gratuita (Riseup)', 'Desactivar VPN', 'Otras VPN', 'Importar configuración VPN…', 'Bloquear Internet sin VPN', 'Conectando a la VPN…', 'VPN conectada: %s', 'Error de VPN (ver /var/log/pou-vpn.log)', 'VPN desactivada'), 'it': ('VPN', 'Attiva VPN gratuita (Riseup)', 'Disattiva VPN', 'Altre VPN', 'Importa configurazione VPN…', 'Blocca Internet senza VPN', 'Connessione alla VPN…', 'VPN connessa: %s', 'Errore VPN (vedi /var/log/pou-vpn.log)', 'VPN disattivata'), 'de': ('VPN', 'Kostenloses VPN aktivieren (Riseup)', 'VPN deaktivieren', 'Andere VPNs', 'VPN-Konfiguration importieren…', 'Internet ohne VPN sperren', 'Verbinde mit VPN…', 'VPN verbunden: %s', 'VPN-Fehler (siehe /var/log/pou-vpn.log)', 'VPN deaktiviert'), 'pl': ('VPN', 'Włącz darmowy VPN (Riseup)', 'Wyłącz VPN', 'Inne VPN', 'Importuj konfigurację VPN…', 'Blokuj Internet bez VPN', 'Łączenie z VPN…', 'VPN połączony: %s', 'Błąd VPN (zob. /var/log/pou-vpn.log)', 'VPN wyłączony'), 'ja': ('VPN', '無料VPNをオン (Riseup)', 'VPNをオフ', 'その他のVPN', 'VPN設定を読み込む…', 'VPNなしの通信を遮断', 'VPNに接続中…', 'VPN接続済み: %s', 'VPNエラー (/var/log/pou-vpn.log)', 'VPNオフ'), 'en': ('VPN', 'Turn On Free VPN (Riseup)', 'Turn Off VPN', 'Other VPNs', 'Import VPN configuration…', 'Block Internet without VPN', 'Connecting to VPN…', 'VPN connected: %s', 'VPN failed (see /var/log/pou-vpn.log)', 'VPN off')}
+VPN_PAYS = {'fr': 'VPN par pays', 'ptbr': 'VPN por país', 'pt': 'VPN por país', 'es': 'VPN por país', 'it': 'VPN per paese', 'de': 'VPN nach Land', 'pl': 'VPN według kraju', 'ja': '国を選ぶVPN', 'en': 'VPN by country'}
+for _l, _p in VPN_PAYS.items():
+    T[_l]['vpn_pays'] = _p
+for _l, _v in VPN_T.items():
+    T[_l].update(dict(zip(('vpn', 'vpn_on', 'vpn_off', 'vpn_autres', 'vpn_importer', 'vpn_coupure', 'vpn_connexion', 'vpn_connecte', 'vpn_echec', 'vpn_arret'), _v)))
+NEW_T = {'fr': ('Réseau et Bluetooth', 'Adresse IP', "Renouveler l'adresse", 'Appareils associés', 'Activé', 'Désactivé', 'Les casques et enceintes Bluetooth audio ne sont pas pris en charge par FreeBSD : utilisez un câble ou un adaptateur audio USB.', 'Aucune carte Wi-Fi. Branchez une clé Wi-Fi USB : elle est reconnue sans redémarrer.', 'Signal'), 'ptbr': ('Rede e Bluetooth', 'Endereço IP', 'Renovar endereço', 'Dispositivos pareados', 'Ativado', 'Desativado', 'Fones e caixas de som Bluetooth de áudio não são suportados pelo FreeBSD: use cabo ou um adaptador de áudio USB.', 'Nenhuma placa Wi-Fi. Conecte um adaptador Wi-Fi USB: ele é reconhecido sem reiniciar.', 'Sinal'), 'pt': ('Rede e Bluetooth', 'Endereço IP', 'Renovar endereço', 'Dispositivos emparelhados', 'Ativado', 'Desativado', 'Auscultadores e colunas Bluetooth de áudio não são suportados pelo FreeBSD: use um cabo ou um adaptador de áudio USB.', 'Nenhuma placa Wi-Fi. Ligue um adaptador Wi-Fi USB: é reconhecido sem reiniciar.', 'Sinal'), 'es': ('Red y Bluetooth', 'Dirección IP', 'Renovar dirección', 'Dispositivos vinculados', 'Activado', 'Desactivado', 'Los auriculares y altavoces Bluetooth de audio no son compatibles con FreeBSD: use un cable o un adaptador de audio USB.', 'No hay tarjeta Wi-Fi. Conecte un adaptador Wi-Fi USB: se reconoce sin reiniciar.', 'Señal'), 'it': ('Rete e Bluetooth', 'Indirizzo IP', 'Rinnova indirizzo', 'Dispositivi abbinati', 'Attivo', 'Disattivo', 'Cuffie e altoparlanti Bluetooth audio non sono supportati da FreeBSD: usa un cavo o un adattatore audio USB.', 'Nessuna scheda Wi-Fi. Collega una chiavetta Wi-Fi USB: viene riconosciuta senza riavviare.', 'Segnale'), 'de': ('Netzwerk und Bluetooth', 'IP-Adresse', 'Adresse erneuern', 'Gekoppelte Geräte', 'Ein', 'Aus', 'Bluetooth-Audio-Kopfhörer und -Lautsprecher werden von FreeBSD nicht unterstützt: Kabel oder USB-Audioadapter verwenden.', 'Keine WLAN-Karte. USB-WLAN-Stick einstecken: er wird ohne Neustart erkannt.', 'Signal'), 'pl': ('Sieć i Bluetooth', 'Adres IP', 'Odnów adres', 'Sparowane urządzenia', 'Włączone', 'Wyłączone', 'Słuchawki i głośniki Bluetooth audio nie są obsługiwane przez FreeBSD: użyj kabla lub adaptera audio USB.', 'Brak karty Wi-Fi. Podłącz adapter Wi-Fi USB: zostanie rozpoznany bez restartu.', 'Sygnał'), 'ja': ('ネットワークとBluetooth', 'IPアドレス', 'アドレスを更新', 'ペアリング済みデバイス', 'オン', 'オフ', 'BluetoothオーディオのヘッドホンやスピーカーはFreeBSDでは使えません。ケーブルかUSBオーディオを使ってください。', 'Wi-Fiカードがありません。USB Wi-Fiを挿すと再起動なしで認識されます。', '電波'), 'en': ('Network and Bluetooth', 'IP address', 'Renew address', 'Paired devices', 'On', 'Off', 'Bluetooth audio headphones and speakers are not supported by FreeBSD: use a cable or a USB audio adapter.', 'No Wi-Fi card. Plug in a USB Wi-Fi adapter: it is recognised without restarting.', 'Signal')}
+for _l, _v in NEW_T.items():
+    T[_l].update(dict(zip(('titre', 'ip', 'renouveler', 'bt_connus', 'etat_on', 'etat_off', 'bt_audio', 'wifi_usb', 'signal'), _v)))
+PARTAGE_T = {"fr": "Partage de connexion", "ptbr": "Compartilhamento de internet", "pt": "Partilha de internet",
+             "es": "Compartir Internet", "it": "Condivisione Internet", "de": "Internet-Freigabe",
+             "pl": "Udostępnianie internetu", "ja": "インターネット共有", "en": "Internet Sharing"}
+L = T.get(langue(), T["en"])
+
+
+def run(cmd, timeout=20):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def aide_json(*args):
+    import json
+    try:
+        return json.loads(run(AIDE + list(args), 30) or "null")
+    except ValueError:
+        return None
+
+
+# --------------------------------------------------------------------------- état (via pou-reseau-aide, root)
+def carte_wifi():
+    return run(["sysctl", "-n", "net.wlan.devices"]).strip() != ""
+
+
+def wifi_allume():
+    return "UP" in run(["ifconfig", WLAN]).split("\n")[0] if carte_wifi() else False
+
+
+def wifi_etat():
+    e = aide_json("wifi-etat") or {}
+    return {"wpa_state": "COMPLETED" if e.get("connecte") else "", "ssid": e.get("ssid", "")}
+
+
+def reseaux():
+    """Liste (ssid, signal 0-4, protégé) triée par force."""
+    res = []
+    for e in aide_json("wifi-liste") or []:
+        res.append((e["ssid"], min(4, e["signal"] // 20), bool(e["secure"])))
+    return res
+
+
+def ethernet():
+    """(interface, adresse) des câbles branchés."""
+    res = []
+    for i in run(["ifconfig", "-l"]).split():
+        if re.match(r"^(lo|wlan|pflog|ue|ipheth|tun|tap|bridge|vm-)", i):
+            continue
+        t = run(["ifconfig", i])
+        if "media: Ethernet" in t and "status: active" in t:
+            m = re.search(r"inet (\S+)", t)
+            res.append((i, m.group(1) if m else ""))
+    return res
+
+
+def usb_partage():
+    res = []
+    for i in run(["ifconfig", "-l"]).split():
+        if re.match(r"^(ue|ipheth|urndis|cdce)", i):
+            m = re.search(r"inet (\S+)", run(["ifconfig", i]))
+            res.append((i, m.group(1) if m else ""))
+    return res
+
+
+def icone_signal(q):
+    noms = ["network-wireless-signal-none", "network-wireless-signal-weak", "network-wireless-signal-ok",
+            "network-wireless-signal-good", "network-wireless-signal-excellent"]
+    return QIcon.fromTheme(noms[q], QIcon.fromTheme("network-wireless"))
+
+
+# --------------------------------------------------------------------------- actions Wi-Fi
+def reseau_connu(ssid):
+    return any(c["ssid"] == ssid for c in (aide_json("wifi-connus") or []))
+
+
+def rejoindre(ssid, mdp=None, cache=False):
+    cmd = AIDE + ["wifi-rejoindre", ssid] + (["--cache"] if cache else []) + (["--mode", "ouvert"] if not mdp and not reseau_connu(ssid) else [])
+    if mdp is None and reseau_connu(ssid):
+        run(AIDE + ["wifi-on"])
+        return
+    run(cmd + [], 30) if mdp is None else subprocess.run(cmd, input=mdp + "\n", capture_output=True, text=True, timeout=30)
+
+
+def oublier(ssid):
+    run(AIDE + ["wifi-oublier", ssid])
+
+
+def demander_mdp(parent, ssid):
+    d = QInputDialog(parent)
+    d.setWindowTitle(L["wifi"])
+    d.setLabelText(L["mdp"] % ssid)
+    d.setTextEchoMode(QLineEdit.EchoMode.Password)
+    d.setOkButtonText(L["rejoindre"])
+    # Ouverte depuis la zone de notification : sans cela elle peut rester derrière les fenêtres.
+    d.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
+    d.setMinimumWidth(380)
+    d.show(); d.raise_(); d.activateWindow()
+    return d.textValue() if d.exec() else None
+
+
+class Reseau:
+    def __init__(self):
+        self.app = QApplication(sys.argv)
+        self.app.setWindowIcon(QIcon("/usr/local/share/pou/pou-logo-couleur.png") if "pou-reseau" == "pou-apropos" else QIcon.fromTheme("pou-reseau", QIcon("/usr/local/share/pou/pou-logo-couleur.png")))
+        self.app.setQuitOnLastWindowClosed(False)
+        self.fenetre = None
+        run(AIDE + ["wifi-preparer"])
+        self.icone = QSystemTrayIcon(QIcon.fromTheme("network-wireless"))
+        self.menu = QMenu()
+        self.menu.aboutToShow.connect(self.remplir)
+        self.icone.setContextMenu(self.menu)
+        self.icone.activated.connect(lambda r: self.menu.popup(QCursor.pos())
+                                     if r == QSystemTrayIcon.ActivationReason.Trigger else None)
+        self.icone.show()
+        # Plasma peut redémarrer (pilote de secours, plantage) : on réenregistre l'icône
+        # dès que la zone de notification réapparaît, sinon elle disparaîtrait.
+        from PyQt6.QtDBus import QDBusConnection, QDBusServiceWatcher
+        self._veille = QDBusServiceWatcher("org.kde.StatusNotifierWatcher", QDBusConnection.sessionBus(),
+                                           QDBusServiceWatcher.WatchModeFlag.WatchForRegistration)
+        self._veille.serviceRegistered.connect(lambda _: QTimer.singleShot(1500, self.reafficher))
+        t = QTimer(); t.timeout.connect(self.maj_icone); t.start(10000); self._t = t
+        s = QTimer(); s.timeout.connect(lambda: run(AIDE + ["wifi-scan"])); s.start(60000)   # recherche des réseaux : 1 min (avant 20 s : coupait le débit Wi-Fi); self._s = s
+        run(AIDE + ["wifi-scan"])
+        self.maj_icone()
+
+    def reafficher(self):
+        self.icone.hide(); self.icone.show(); self.maj_icone()
+
+    def maj_icone(self):
+        # Voie rapide (toutes les 10 s) : état lu directement dans « ifconfig » et force du signal mesurée par pou-antenne,
+        # sans lancer l'assistant réseau (Python, en root) deux fois par passage. Voie complète si l'état n'est pas lisible.
+        e, q = {}, None
+        if carte_wifi():
+            t = run(["ifconfig", WLAN])
+            m = re.search(r'\bssid ("(?:[^"]*)"|\S+) channel', t)
+            if "status: associated" in t and m:
+                e = {"wpa_state": "COMPLETED", "ssid": m.group(1).strip('"')}
+                try:
+                    dbm = int(open("/var/run/pou-antenne/dbm").read().strip())
+                    q = 4 if dbm >= -55 else 3 if dbm >= -65 else 2 if dbm >= -72 else 1 if dbm >= -80 else 0
+                except (OSError, ValueError):
+                    q = None
+            elif "status: associated" in t:
+                e = wifi_etat()
+        if e.get("wpa_state") == "COMPLETED":
+            if q is None:
+                q = 3
+                for s, qq, _ in reseaux():
+                    if s == e.get("ssid"): q = qq
+            self.icone.setIcon(icone_signal(q)); self.icone.setToolTip(L["connecte"] % e.get("ssid"))
+        elif ethernet():
+            self.icone.setIcon(QIcon.fromTheme("network-wired")); self.icone.setToolTip(L["cable"])
+        elif any(ip for _, ip in usb_partage()):
+            self.icone.setIcon(QIcon.fromTheme("phone")); self.icone.setToolTip(L["usb"])
+        else:
+            self.icone.setIcon(QIcon.fromTheme("network-wireless-offline", QIcon.fromTheme("network-offline")))
+            self.icone.setToolTip(L["deconnecte"])
+
+    def remplir(self):
+        m = self.menu; m.clear()
+        if carte_wifi():
+            allume = wifi_allume()
+            titre = m.addAction(L["wifi"]); titre.setEnabled(False)
+            bascule = m.addAction(L["off"] if allume else L["on"])
+            bascule.triggered.connect(lambda: (run(AIDE + ["wifi-off" if allume else "wifi-on"]), run(AIDE + ["wifi-scan"])))
+            if allume:
+                e = wifi_etat()
+                actuel = e.get("ssid") if e.get("wpa_state") == "COMPLETED" else None
+                m.addSeparator()
+                if actuel:
+                    a = m.addAction(icone_signal(3), "✓  " + actuel); a.setEnabled(False)
+                ent = m.addAction(L["reseaux"]); ent.setEnabled(False)
+                liste = reseaux()
+                if not liste:
+                    a = m.addAction(L["cherche"]); a.setEnabled(False)
+                for ssid, q, prot in liste[:12]:
+                    if ssid == actuel:
+                        continue
+                    a = m.addAction(icone_signal(q), ssid + ("   🔒" if prot else ""))
+                    a.triggered.connect(lambda _=False, s=ssid, p=prot: self.connecter(s, p))
+                m.addAction(L["autre"]).triggered.connect(lambda: self.autre())
+        else:
+            a = m.addAction(L["sans_carte"]); a.setEnabled(False)
+        m.addSeparator()
+        for i, ip in ethernet():
+            a = m.addAction(QIcon.fromTheme("network-wired"), f"{L['cable']} — {L['actif']}  {ip}"); a.setEnabled(False)
+        for i, ip in usb_partage():
+            a = m.addAction(QIcon.fromTheme("phone"), f"{L['usb']} — {ip or L['cherche']}"); a.setEnabled(False)
+        self.menu_vpn(m)
+        m.addSeparator()
+        m.addAction(QIcon.fromTheme("bluetooth"), L["bt"] + "…").triggered.connect(lambda: self.reglages(1))
+        m.addAction(QIcon.fromTheme("network-wireless-hotspot", QIcon.fromTheme("network-wired")),
+                    PARTAGE_T.get(langue(), PARTAGE_T["en"]) + "…").triggered.connect(lambda: self.reglages(4))
+        m.addSeparator()
+        m.addAction(L["reglages"]).triggered.connect(lambda: self.reglages(0))
+
+    # ------------------------------------------------------------------ VPN
+    def vpn_etat(self):
+        lignes = run(VPN + ["etat"], 10).splitlines()
+        etat = lignes[0] if lignes else "deconnecte"
+        coupure = len(lignes) > 1 and lignes[1].endswith("on")
+        return etat, coupure
+
+    def menu_vpn(self, m):
+        etat, coupure = self.vpn_etat()
+        t = m.addAction(QIcon.fromTheme("network-vpn"), L["vpn"] + (" — " + etat.split(" ", 1)[1] if etat.startswith("connecte ") else ""))
+        t.setEnabled(False)
+        if etat == "deconnecte":
+            m.addAction(L["vpn_on"]).triggered.connect(lambda: self.vpn_connecter("riseup"))
+        else:
+            m.addAction(L["vpn_off"]).triggered.connect(self.vpn_deconnecter)
+        autres = [c for c in run(VPN + ["liste"]).split() if c != "riseup"]
+        if autres:
+            sm = m.addMenu(L["vpn_autres"])
+            for c in autres:
+                sm.addAction(c).triggered.connect(lambda _=False, c=c: self.vpn_connecter(c))
+        pays = [l.split("|") for l in run(VPN + ["pays", "cache"], 8).splitlines() if l.count("|") == 2]
+        if pays:
+            sp = m.addMenu(L["vpn_pays"])
+            for cc, nom, n in pays:
+                drap = "".join(chr(0x1F1E6 + ord(c) - 65) for c in cc.upper() if "A" <= c <= "Z")
+                sp.addAction("%s  %s" % (drap, nom)).triggered.connect(lambda _=False, c=cc: self.vpn_connecter("pays:" + c))
+        m.addAction(L["vpn_importer"]).triggered.connect(self.vpn_importer)
+        a = m.addAction(L["vpn_coupure"]); a.setCheckable(True); a.setChecked(coupure)
+        a.triggered.connect(lambda on: run(VPN + ["coupure", "on" if on else "off"]))
+
+    def vpn_connecter(self, cible):
+        self.icone.showMessage(L["vpn"], L["vpn_connexion"], QSystemTrayIcon.MessageIcon.Information, 3000)
+        proc = subprocess.Popen(VPN + ["connecter", cible], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        self._vpn_essais = 0
+        def verifier():
+            self._vpn_essais += 1
+            if proc.poll() is not None and proc.returncode != 0:
+                msg = (proc.stdout.read() or "").strip()
+                self.icone.showMessage(L["vpn"], L["vpn_echec"] + (f"\n{msg}" if msg else ""),
+                                       QSystemTrayIcon.MessageIcon.Warning, 8000)
+                return
+            etat, _ = self.vpn_etat()
+            if etat.startswith("connecte "):
+                self.icone.showMessage(L["vpn"], L["vpn_connecte"] % etat.split(" ", 1)[1],
+                                       QSystemTrayIcon.MessageIcon.Information, 4000)
+            elif self._vpn_essais > 30:
+                self.icone.showMessage(L["vpn"], L["vpn_echec"], QSystemTrayIcon.MessageIcon.Warning, 8000)
+                run(VPN + ["deconnecter"])
+            else:
+                QTimer.singleShot(2000, verifier)
+        QTimer.singleShot(4000, verifier)
+
+    def vpn_deconnecter(self):
+        run(VPN + ["deconnecter"])
+        self.icone.showMessage(L["vpn"], L["vpn_arret"], QSystemTrayIcon.MessageIcon.Information, 3000)
+
+    def vpn_importer(self):
+        from PyQt6.QtWidgets import QFileDialog
+        f, _ = QFileDialog.getOpenFileName(None, L["vpn_importer"], os.path.expanduser("~"),
+                                           "VPN (*.ovpn *.conf)")
+        if f:
+            r = run(VPN + ["importer", f]).strip()
+            if r == "ok":
+                self.vpn_connecter(os.path.basename(f))
+            else:
+                QMessageBox.warning(None, L["vpn"], L["vpn_echec"])
+
+    def connecter(self, ssid, prot, parent=None):
+        mdp = None
+        if prot and not reseau_connu(ssid):
+            mdp = demander_mdp(parent, ssid)
+            if mdp is None:
+                return
+        self.icone.showMessage(L["wifi"], L["connexion"] % ssid, QSystemTrayIcon.MessageIcon.Information, 3000)
+        rejoindre(ssid, mdp)
+        self._essais = 0
+        def verifier():
+            self._essais += 1
+            e = wifi_etat()
+            if e.get("wpa_state") == "COMPLETED" and e.get("ssid") == ssid:
+                run(AIDE + ["wifi-on"])
+                self.icone.showMessage(L["wifi"], L["connecte"] % ssid, QSystemTrayIcon.MessageIcon.Information, 3000)
+                self.maj_icone(); return
+            if self._essais > 15:
+                self.icone.showMessage(L["wifi"], L["echec"] % ssid, QSystemTrayIcon.MessageIcon.Warning, 5000)
+                if mdp is not None:
+                    oublier(ssid)        # mauvais mot de passe : on redemandera
+                return
+            QTimer.singleShot(1000, verifier)
+        QTimer.singleShot(1500, verifier)
+
+    def autre(self, parent=None):
+        ssid, ok = QInputDialog.getText(parent, L["wifi"], L["nom"])
+        if ok and ssid:
+            mdp = demander_mdp(parent, ssid)
+            rejoindre(ssid, mdp or None, cache=True)
+
+    def reglages(self, onglet=0):
+        page = ["wifi", "bluetooth", "reseau", "vpn", "partage"][onglet] if onglet < 5 else "wifi"
+        subprocess.Popen(["/usr/local/bin/pou-reglages", page], start_new_session=True)
+
+
+if __name__ == "__main__":
+    if "--reglages" in sys.argv:       # ancien appel : on ouvre le nouveau panneau
+        i = sys.argv.index("--reglages") + 1
+        page = sys.argv[i] if i < len(sys.argv) else "wifi"
+        os.execv("/usr/local/bin/pou-reglages", ["pou-reglages", "bluetooth" if page == "bt" else page])
+    r = Reseau()
+    sys.exit(r.app.exec())

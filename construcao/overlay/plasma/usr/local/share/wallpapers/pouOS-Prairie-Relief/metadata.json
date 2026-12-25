@@ -1,0 +1,12 @@
+{
+ "KPlugin": {
+  "Id": "pouOS-Prairie-Relief",
+  "Name": "Prairie Relief",
+  "Authors": [
+   {
+    "Name": "Projet pouOS"
+   }
+  ],
+  "License": "CC0-1.0"
+ }
+}

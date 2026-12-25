@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Exec=evolution -c contacts
+Icon=x-office-address-book
+Terminal=false
+Categories=Office;ContactManagement;
+StartupWMClass=evolution
+Name=Contacts
+Name[fr]=Contacts
+Name[pt_BR]=Contatos
+Name[pt]=Contactos
+Name[es]=Contactos
+Name[it]=Contatti
+Name[de]=Kontakte
+Name[pl]=Kontakty
+Name[ja]=連絡先
+Name[en]=Contacts

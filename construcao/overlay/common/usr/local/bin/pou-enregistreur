@@ -1,0 +1,395 @@
+#!/usr/local/bin/python3.12
+# pouOS — Enregistrement de l'écran avec le son, en .mov (barre façon macOS, Maj+Cmd+5).
+# Zone : écran entier, fenêtre, région ou moniteur. Son : toutes les sources (son du système, micros…), seules
+# ou combinées. Vidéo H.264 + son AAC dans ~/Vidéos (dossier XDG). Léger : ffmpeg (x11grab) + PulseAudio (parec).
+#   pou-enregistreur            ouvre la barre
+#   pou-enregistreur --arreter  arrête l'enregistrement en cours (raccourci ou ligne de commande)
+import os, re, signal, subprocess, sys, tempfile, time
+
+LANGUES = ["fr", "ptbr", "pt", "es", "it", "de", "pl", "ja", "en"]
+TR = {
+    "titre": ["Enregistrement de l'écran", "Gravação de Tela", "Gravação do ecrã", "Grabación de pantalla", "Registrazione schermo", "Bildschirmaufnahme", "Nagrywanie ekranu", "画面収録", "Screen Recording"],
+    "ecran": ["Écran entier", "Tela inteira", "Ecrã inteiro", "Pantalla completa", "Schermo intero", "Ganzer Bildschirm", "Cały ekran", "画面全体", "Entire Screen"],
+    "fenetre": ["Fenêtre", "Janela", "Janela", "Ventana", "Finestra", "Fenster", "Okno", "ウインドウ", "Window"],
+    "region": ["Région", "Região", "Região", "Región", "Area", "Bereich", "Obszar", "選択部分", "Selection"],
+    "moniteur": ["Moniteur", "Monitor", "Monitor", "Monitor", "Monitor", "Monitor", "Monitor", "ディスプレイ", "Display"],
+    "son": ["Son", "Áudio", "Áudio", "Audio", "Audio", "Ton", "Dźwięk", "オーディオ", "Audio"],
+    "aucun_son": ["Sans son", "Sem áudio", "Sem áudio", "Sin audio", "Senza audio", "Ohne Ton", "Bez dźwięku", "オーディオなし", "No Audio"],
+    "systeme": ["Son du système", "Áudio do sistema", "Áudio do sistema", "Audio del sistema", "Audio di sistema", "Systemton", "Dźwięk systemowy", "システムオーディオ", "System Audio"],
+    "enregistrer": ["Enregistrer", "Gravar", "Gravar", "Grabar", "Registra", "Aufnehmen", "Nagraj", "収録", "Record"],
+    "arreter": ["Arrêter", "Parar", "Parar", "Detener", "Interrompi", "Stoppen", "Zatrzymaj", "停止", "Stop"],
+    "annuler": ["Annuler", "Cancelar", "Cancelar", "Cancelar", "Annulla", "Abbrechen", "Anuluj", "キャンセル", "Cancel"],
+    "choisir_fen": ["Cliquez sur la fenêtre à enregistrer", "Clique na janela que deseja gravar", "Clique na janela a gravar", "Haz clic en la ventana que quieres grabar", "Fai clic sulla finestra da registrare", "Klicken Sie auf das aufzunehmende Fenster", "Kliknij okno do nagrania", "収録するウインドウをクリック", "Click the window to record"],
+    "glisser": ["Faites glisser pour choisir la région · Échap pour annuler", "Arraste para escolher a região · Esc para cancelar", "Arraste para escolher a região · Esc para cancelar", "Arrastra para elegir la región · Esc para cancelar", "Trascina per scegliere l'area · Esc per annullare", "Ziehen, um den Bereich zu wählen · Esc zum Abbrechen", "Przeciągnij, aby wybrać obszar · Esc, aby anulować", "ドラッグして範囲を選択 · Escでキャンセル", "Drag to choose the area · Esc to cancel"],
+    "enregistre": ["Enregistrement enregistré : %s", "Gravação salva: %s", "Gravação guardada: %s", "Grabación guardada: %s", "Registrazione salvata: %s", "Aufnahme gesichert: %s", "Zapisano nagranie: %s", "収録を保存しました:%s", "Recording saved: %s"],
+    "echec": ["L'enregistrement a échoué.", "A gravação falhou.", "A gravação falhou.", "La grabación falló.", "La registrazione non è riuscita.", "Die Aufnahme ist fehlgeschlagen.", "Nagrywanie nie powiodło się.", "収録に失敗しました。", "Recording failed."],
+    "nom": ["Enregistrement de l'écran %s", "Gravação de Tela %s", "Gravação do ecrã %s", "Grabación de pantalla %s", "Registrazione schermo %s", "Bildschirmaufnahme %s", "Nagranie ekranu %s", "画面収録 %s", "Screen Recording %s"],
+    "souris": ["Afficher le pointeur", "Mostrar o ponteiro", "Mostrar o ponteiro", "Mostrar el puntero", "Mostra il puntatore", "Mauszeiger zeigen", "Pokaż wskaźnik", "ポインタを表示", "Show Mouse Pointer"],
+    "options": ["Options", "Opções", "Opções", "Opciones", "Opzioni", "Optionen", "Opcje", "オプション", "Options"],
+}
+
+
+def langue():
+    for src in (os.path.expanduser("~/.config/pou/langue"), "/var/db/pou/langue"):
+        try:
+            l = open(src).read().strip()
+            if l in LANGUES:
+                return l
+        except OSError:
+            pass
+    l = (os.environ.get("LANG") or "fr").split(".")[0]
+    if l == "pt_BR":
+        return "ptbr"
+    return l[:2] if l[:2] in LANGUES else "fr"
+
+
+LNG = langue()
+
+
+def t(c):
+    return TR[c][LANGUES.index(LNG)]
+
+
+VERROU = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir(), "pou-enregistreur-%d.pid" % os.getuid())
+
+
+def sh(*a, timeout=10):
+    try:
+        return subprocess.run(a, capture_output=True, text=True, timeout=timeout).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def sources_son():
+    """[(nom pulse, libellé)] : son du système (moniteurs des sorties) puis micros et autres entrées."""
+    r = []
+    desc, nom = {}, None
+    for l in sh("pactl", "list", "sources").splitlines():
+        l = l.strip()
+        if l.startswith("Name:") or l.startswith("Nom :") or re.match(r"^\w+\s?:", l) and l.split(":")[0].strip() in ("Name", "Nom"):
+            nom = l.split(":", 1)[1].strip()
+        elif l.startswith("Description:") and nom:
+            desc[nom] = l.split(":", 1)[1].strip()
+    if not desc:   # pactl en langue locale : forme courte
+        for l in sh("pactl", "list", "short", "sources").splitlines():
+            p = l.split("\t")
+            if len(p) > 1:
+                desc[p[1]] = p[1]
+    for n, d in desc.items():
+        if n.startswith("pou_enregistrement"):
+            continue
+        if n.endswith(".monitor"):
+            r.append((n, "%s — %s" % (t("systeme"), d.replace("Monitor of ", "").replace("Monitor de ", ""))))
+    for n, d in desc.items():
+        if not n.endswith(".monitor") and not n.startswith("pou_enregistrement"):
+            r.append((n, d))
+    return r
+
+
+def dossier_videos():
+    d = sh("xdg-user-dir", "VIDEOS").strip()
+    if not d or d == os.path.expanduser("~"):
+        d = os.path.expanduser("~/Vidéos" if LNG == "fr" else "~/Videos")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+class Enregistrement:
+    """ffmpeg (x11grab) + parec : les sources choisies sont mélangées dans un puits virtuel PulseAudio."""
+
+    def __init__(self, geo, sons, pointeur=True):
+        self.geo, self.sons, self.pointeur = geo, sons, pointeur
+        self.modules, self.parec, self.ff, self.fifo = [], None, None, None
+        self.fichier = os.path.join(dossier_videos(), t("nom") % time.strftime("%Y-%m-%d %H.%M.%S") + ".mov")
+
+    def demarrer(self):
+        x, y, w, h = self.geo
+        w, h = max(2, w - w % 2), max(2, h - h % 2)
+        leger = os.uname().machine in ("i386", "i686")
+        aff = os.environ.get("DISPLAY", ":0")
+        cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+               "-f", "x11grab", "-thread_queue_size", "512", "-framerate", "20" if leger else "30",
+               "-draw_mouse", "1" if self.pointeur else "0", "-video_size", "%dx%d" % (w, h), "-i", "%s+%d,%d" % (aff, x, y)]
+        if self.sons:
+            sh("pactl", "load-module", "module-null-sink", "sink_name=pou_enregistrement",
+               "sink_properties=device.description=pouOS")
+            m = sh("pactl", "list", "short", "modules")
+            self.modules = [l.split("\t")[0] for l in m.splitlines() if "sink_name=pou_enregistrement" in l]
+            for s in self.sons:
+                i = sh("pactl", "load-module", "module-loopback", "source=" + s, "sink=pou_enregistrement",
+                       "latency_msec=20", "source_dont_move=true", "sink_dont_move=true").strip()
+                if i.isdigit():
+                    self.modules.append(i)
+            self.fifo = os.path.join(tempfile.mkdtemp(prefix="pou-enr-"), "son")
+            os.mkfifo(self.fifo)
+            cmd += ["-f", "s16le", "-ar", "48000", "-ac", "2", "-thread_queue_size", "4096", "-i", self.fifo]
+        cmd += ["-c:v", "libx264", "-preset", "ultrafast" if leger else "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"]
+        if self.sons:
+            cmd += ["-c:a", "aac", "-b:a", "160k", "-shortest"]
+        cmd += ["-movflags", "+faststart", self.fichier]
+        self.ff = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        if self.sons:
+            out = open(self.fifo, "wb")   # attend que ffmpeg ouvre le tube
+            self.parec = subprocess.Popen(["parec", "-d", "pou_enregistrement.monitor", "--format=s16le",
+                                           "--rate=48000", "--channels=2", "--latency-msec=20"], stdout=out)
+            out.close()
+        open(VERROU, "w").write(str(os.getpid()))
+
+    def arreter(self):
+        if self.ff and self.ff.poll() is None:
+            try:
+                self.ff.stdin.write(b"q"); self.ff.stdin.flush()
+            except OSError:
+                pass
+        if self.parec:
+            time.sleep(0.3)
+            self.parec.terminate()
+        ok = False
+        if self.ff:
+            try:
+                self.ff.wait(30)
+            except subprocess.TimeoutExpired:
+                self.ff.kill()
+            ok = self.ff.returncode in (0, 255) and os.path.exists(self.fichier) and os.path.getsize(self.fichier) > 0
+        for m in reversed(self.modules):
+            sh("pactl", "unload-module", m)
+        if self.fifo:
+            try:
+                os.unlink(self.fifo); os.rmdir(os.path.dirname(self.fifo))
+            except OSError:
+                pass
+        try:
+            os.unlink(VERROU)
+        except OSError:
+            pass
+        return ok
+
+
+def main():
+    if "--arreter" in sys.argv:
+        try:
+            os.kill(int(open(VERROU).read()), signal.SIGUSR1)
+        except (OSError, ValueError):
+            pass
+        return 0
+    try:   # déjà en cours : le raccourci arrête l'enregistrement (comme sur macOS)
+        os.kill(int(open(VERROU).read()), signal.SIGUSR1)
+        return 0
+    except (OSError, ValueError):
+        pass
+
+    from PyQt6.QtCore import Qt, QRect, QTimer, QPoint
+    from PyQt6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPen
+    from PyQt6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QMenu, QToolButton, QWidget
+
+    app = QApplication(sys.argv)
+    app.setApplicationName(t("titre")); app.setDesktopFileName("pou-enregistreur")
+    app.setQuitOnLastWindowClosed(False)
+
+    def icone(*noms):
+        for n in noms:
+            i = QIcon.fromTheme(n)
+            if not i.isNull():
+                return i
+        return QIcon()
+
+    def pos_(e):   # Qt 6 (64 bits) / Qt 5 (32 bits)
+        return e.position().toPoint() if hasattr(e, "position") else e.pos()
+
+    class Selection(QWidget):
+        """Voile plein écran : glisser pour choisir une région."""
+        def __init__(self, fin):
+            super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
+            self.fin, self.a, self.b = fin, None, None
+            g = QRect()
+            for s in QGuiApplication.screens():
+                g = g.united(s.geometry())
+            self.setGeometry(g)
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+            self.setCursor(Qt.CursorShape.CrossCursor)
+            self.showFullScreen() if len(QGuiApplication.screens()) == 1 else self.show()
+            self.activateWindow(); self.grabKeyboard()
+
+        def paintEvent(self, e):
+            p = QPainter(self)
+            p.fillRect(self.rect(), QColor(0, 0, 0, 90))
+            if self.a and self.b:
+                r = QRect(self.a, self.b).normalized()
+                p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear); p.fillRect(r, Qt.GlobalColor.transparent)
+                p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+                p.setPen(QPen(QColor("#FFFFFF"), 1, Qt.PenStyle.DashLine)); p.drawRect(r)
+                p.drawText(r.bottomRight() + QPoint(-90, 18), "%d × %d" % (r.width(), r.height()))
+            else:
+                p.setPen(QColor("#FFFFFF")); p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, t("glisser"))
+
+        def mousePressEvent(self, e):
+            self.a = self.b = pos_(e); self.update()
+
+        def mouseMoveEvent(self, e):
+            self.b = pos_(e); self.update()
+
+        def mouseReleaseEvent(self, e):
+            r = QRect(self.a, pos_(e)).normalized().translated(self.geometry().topLeft())
+            self.releaseKeyboard(); self.close()
+            self.fin(r if r.width() > 8 and r.height() > 8 else None)
+
+        def keyPressEvent(self, e):
+            if e.key() == Qt.Key.Key_Escape:
+                self.releaseKeyboard(); self.close(); self.fin(None)
+
+    class Barre(QFrame):
+        def __init__(self):
+            super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
+            self.setObjectName("barre")
+            self.setStyleSheet("""
+                #barre { background: rgba(246,246,246,0.97); border: 1px solid rgba(0,0,0,0.18); border-radius: 12px; }
+                QToolButton { border: none; border-radius: 7px; padding: 5px 9px; color: #1d1d1f; font-size: 12px; }
+                QToolButton:hover { background: rgba(0,0,0,0.07); }
+                QToolButton:checked { background: rgba(0,122,255,0.16); color: #0060df; }
+                QToolButton#rec { background: #007AFF; color: white; font-weight: 600; padding: 5px 16px; }
+                QToolButton#rec:hover { background: #0069d9; }
+                QFrame#sep { background: rgba(0,0,0,0.15); }
+                QLabel { color: #1d1d1f; }""")
+            h = QHBoxLayout(self); h.setContentsMargins(8, 6, 8, 6); h.setSpacing(4)
+            fermer = QToolButton(); fermer.setIcon(icone("window-close", "dialog-close")); fermer.setToolTip(t("annuler"))
+            fermer.clicked.connect(app.quit); h.addWidget(fermer); self.sep(h)
+            self.mode = "ecran"; self.modes = {}
+            for m, ics in (("ecran", ("view-fullscreen", "video-display")), ("fenetre", ("window", "window-new")),
+                           ("region", ("select-rectangular", "transform-crop")), ("moniteur", ("video-display", "monitor"))):
+                b = QToolButton(); b.setText(t(m)); b.setIcon(icone(*ics)); b.setCheckable(True)
+                b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+                b.clicked.connect(lambda _=False, m_=m: self.choisir(m_)); h.addWidget(b); self.modes[m] = b
+            self.ecrans = QGuiApplication.screens(); self.ecran_i = 0
+            if len(self.ecrans) > 1:
+                mm = QMenu(self)
+                for i, s in enumerate(self.ecrans):
+                    a = mm.addAction("%s (%d×%d)" % (s.name(), s.geometry().width(), s.geometry().height()))
+                    a.triggered.connect(lambda _=False, i_=i: self.choisir("moniteur", i_))
+                self.modes["moniteur"].setMenu(mm); self.modes["moniteur"].setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+            else:
+                self.modes["moniteur"].hide()
+            self.modes["ecran"].setChecked(True); self.sep(h)
+            # sons : cases à cocher (combinaisons libres)
+            self.b_son = QToolButton(); self.b_son.setText(t("son") + " ▾"); self.b_son.setIcon(icone("audio-input-microphone", "audio-volume-high"))
+            self.b_son.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+            self.b_son.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+            self.menu_son = QMenu(self); self.b_son.setMenu(self.menu_son); self.choix_son = {}
+            self.pointeur = True
+            self.remplir_sons(); h.addWidget(self.b_son)
+            self.b_opt = QToolButton(); self.b_opt.setText(t("options") + " ▾"); self.b_opt.setIcon(icone("configure", "preferences-system"))
+            self.b_opt.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+            self.b_opt.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+            mo = QMenu(self); ap = mo.addAction(t("souris")); ap.setCheckable(True); ap.setChecked(True)
+            ap.toggled.connect(lambda v: setattr(self, "pointeur", v)); self.b_opt.setMenu(mo); h.addWidget(self.b_opt)
+            self.sep(h)
+            self.rec = QToolButton(); self.rec.setObjectName("rec"); self.rec.setText(t("enregistrer"))
+            self.rec.clicked.connect(self.lancer); h.addWidget(self.rec)
+            self.adjustSize()
+            g = QGuiApplication.primaryScreen().availableGeometry()
+            self.move(g.center().x() - self.width() // 2, g.bottom() - self.height() - 90)
+            self.enr = None
+
+        def sep(self, h):
+            s = QFrame(); s.setObjectName("sep"); s.setFixedSize(1, 30); h.addWidget(s)
+
+        def remplir_sons(self):
+            self.menu_son.clear(); self.choix_son = {}
+            aucun = self.menu_son.addAction(t("aucun_son")); aucun.setCheckable(True)
+            self.menu_son.addSeparator()
+            for i, (n, d) in enumerate(sources_son()):
+                a = self.menu_son.addAction(d); a.setCheckable(True)
+                a.setChecked(i == 0 and n.endswith(".monitor"))   # par défaut : son du système
+                self.choix_son[n] = a
+                a.toggled.connect(lambda v: v and aucun.setChecked(False))
+            aucun.setChecked(not any(a.isChecked() for a in self.choix_son.values()))
+            aucun.toggled.connect(lambda v: v and [a.setChecked(False) for a in self.choix_son.values()])
+
+        def choisir(self, m, i=None):
+            self.mode = m
+            if i is not None:
+                self.ecran_i = i
+            for k, b in self.modes.items():
+                b.setChecked(k == m)
+
+        def lancer(self):
+            self.hide()
+            QTimer.singleShot(250, self.zone)
+
+        def zone(self):
+            if self.mode == "ecran":
+                g = QRect()
+                for s in QGuiApplication.screens():
+                    g = g.united(s.geometry())
+                self.partir(g)
+            elif self.mode == "moniteur":
+                self.partir(self.ecrans[self.ecran_i].geometry())
+            elif self.mode == "region":
+                self.sel = Selection(lambda r: self.partir(r) if r else self.show())
+            else:
+                from PyQt6.QtWidgets import QLabel as _L
+                aide = _L(t("choisir_fen"), None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.ToolTip)
+                aide.setStyleSheet("background:#1d1d1f;color:white;padding:8px 14px;border-radius:8px;")
+                aide.adjustSize(); g = QGuiApplication.primaryScreen().geometry()
+                aide.move(g.center().x() - aide.width() // 2, g.top() + 60); aide.show(); QApplication.processEvents()
+                txt = sh("xwininfo", "-frame", timeout=120); aide.close()
+                v = {k: int(re.search(k + r":\s+(-?\d+)", txt).group(1)) for k in ("Absolute upper-left X", "Absolute upper-left Y", "Width", "Height")
+                     if re.search(k + r":\s+(-?\d+)", txt)}
+                if len(v) == 4:
+                    self.partir(QRect(max(0, v["Absolute upper-left X"]), max(0, v["Absolute upper-left Y"]), v["Width"], v["Height"]))
+                else:
+                    self.show()
+
+        def partir(self, r):
+            sons = [n for n, a in self.choix_son.items() if a.isChecked()]
+            self.enr = Enregistrement((r.x(), r.y(), r.width(), r.height()), sons, self.pointeur)
+            try:
+                self.enr.demarrer()
+            except OSError:
+                self.fin(False); return
+            self.compteur = Compteur(self.stop)
+
+        def stop(self):
+            ok = self.enr.arreter() if self.enr else False
+            self.fin(ok)
+
+        def fin(self, ok):
+            msg = (t("enregistre") % os.path.basename(self.enr.fichier)) if ok else t("echec")
+            subprocess.Popen(["notify-send", "-a", t("titre"), "-i", "media-record", t("titre"), msg],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if ok:
+                subprocess.Popen(["xdg-open", os.path.dirname(self.enr.fichier)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            QTimer.singleShot(400, app.quit)
+
+    class Compteur(QFrame):
+        """Petit témoin d'enregistrement : durée + bouton Arrêter (coin supérieur droit)."""
+        def __init__(self, stop):
+            super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
+            self.stop_ = stop; self.t0 = time.time()
+            self.setStyleSheet("QFrame{background:rgba(30,30,30,0.88);border-radius:10px;} QLabel{color:white;font-weight:600;}"
+                               "QToolButton{color:white;border:none;padding:3px 8px;} QToolButton:hover{background:rgba(255,255,255,0.15);border-radius:6px;}")
+            h = QHBoxLayout(self); h.setContentsMargins(10, 4, 6, 4)
+            self.pt = QLabel("●"); self.pt.setStyleSheet("color:#FF3B30;"); h.addWidget(self.pt)
+            self.l = QLabel("00:00"); h.addWidget(self.l)
+            b = QToolButton(); b.setText("■  " + t("arreter")); b.clicked.connect(self.arret); h.addWidget(b)
+            self.adjustSize(); g = QGuiApplication.primaryScreen().availableGeometry()
+            self.move(g.right() - self.width() - 16, g.top() + 8)
+            self.tm = QTimer(self); self.tm.timeout.connect(self.tic); self.tm.start(500)
+            self.show()
+
+        def tic(self):
+            s = int(time.time() - self.t0)
+            self.l.setText("%02d:%02d" % (s // 60, s % 60)); self.pt.setVisible(not self.pt.isVisible())
+
+        def arret(self):
+            self.tm.stop(); self.close(); self.stop_()
+
+    barre = Barre()
+    signal.signal(signal.SIGUSR1, lambda *_: QTimer.singleShot(0, lambda: getattr(barre, "compteur", None) and barre.compteur.arret()))
+    signal.signal(signal.SIGINT, lambda *_: QTimer.singleShot(0, lambda: getattr(barre, "compteur", None) and barre.compteur.arret() or app.quit()))
+    veille = QTimer(); veille.timeout.connect(lambda: None); veille.start(300)   # laisse Python traiter les signaux
+    barre.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

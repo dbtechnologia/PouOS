@@ -1,0 +1,24 @@
+#!/bin/sh
+#
+# PROVIDE: pou_detect
+# REQUIRE: FILESYSTEMS
+# BEFORE: kld netif
+# KEYWORD: nojail
+
+. /etc/rc.subr
+
+name="pou_detect"
+rcvar="pou_detect_enable"
+start_cmd="pou_detect_start"
+stop_cmd=":"
+
+pou_detect_start()
+{
+	/usr/local/sbin/pou-detect
+	# rc.d/kld, rc.d/netif et rc.d/powerd liront ensuite leurs fichiers
+	# respectifs dans /etc/rc.conf.d/ via load_rc_config.
+}
+
+load_rc_config $name
+: ${pou_detect_enable:="YES"}
+run_rc_command "$1"

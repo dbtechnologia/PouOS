@@ -1,0 +1,14 @@
+#!/bin/sh
+# pouOS — DNS du VPN : appelé par OpenVPN à la connexion (up) et à la déconnexion (down).
+SAUVE=/var/run/pou-vpn/resolv.conf.avant
+case "$script_type" in
+up)
+  ns=""
+  for o in $(env | sed -n 's/^foreign_option_[0-9]*=dhcp-option DNS //p'); do ns="$ns $o"; done
+  [ -n "$ns" ] || exit 0
+  cp /etc/resolv.conf "$SAUVE" 2>/dev/null
+  { echo "# pouOS : DNS du VPN"; for n in $ns; do echo "nameserver $n"; done; } > /etc/resolv.conf ;;
+down)
+  [ -f "$SAUVE" ] && cp "$SAUVE" /etc/resolv.conf ;;
+esac
+exit 0

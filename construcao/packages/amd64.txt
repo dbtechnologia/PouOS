@@ -1,0 +1,79 @@
+# Édition principale (amd64) : bureau KDE Plasma 6 configuré à la manière de pouOS.
+# Le pouOS Shell (Qt/QML) remplacera progressivement ces réglages.
+# Composants Plasma 6 (sans Discover, SDK, Spectacle ni fonds d'écran KDE)
+plasma6-aurorae
+plasma6-breeze
+plasma6-breeze-gtk
+plasma6-kactivitymanagerd
+plasma6-kde-cli-tools
+plasma6-kde-gtk-config
+plasma6-kdecoration
+plasma6-kdeplasma-addons
+plasma6-kglobalacceld
+plasma6-kinfocenter
+plasma6-kmenuedit
+plasma6-knighttime
+plasma6-kpipewire
+plasma6-kscreen
+plasma6-kscreenlocker
+plasma6-ksshaskpass
+plasma6-kwallet-pam
+plasma6-kwin
+plasma6-kwin-x11
+plasma6-layer-shell-qt
+plasma6-libkscreen
+plasma6-libplasma
+plasma6-milou
+plasma6-ocean-sound-theme
+plasma6-plasma-activities
+plasma6-plasma-activities-stats
+plasma6-plasma-browser-integration
+plasma6-plasma-desktop
+plasma6-plasma-disks
+plasma6-plasma-integration-qt6
+plasma6-plasma-pa
+plasma6-plasma-workspace
+plasma6-plasma5support
+plasma6-polkit-kde-agent-1
+plasma6-powerdevil
+plasma6-print-manager
+plasma6-qqc2-breeze-style
+plasma6-sddm-kcm
+plasma6-systemsettings
+plasma6-union
+plasma6-xdg-desktop-portal-kde
+sddm
+konsole
+dolphin
+okular
+elisa
+gwenview
+kwalletmanager
+ark
+
+# Assistant pouOS (accueil et installation graphique)
+py312-qt6-pyqt
+
+# Pilotes graphiques supplémentaires (NVIDIA : installable depuis la Boutique)
+xf86-video-vesa
+virtualbox-ose-additions
+
+usbmuxd
+libimobiledevice
+iwmbt-firmware
+wifi-firmware-kmod
+ggml
+llama-cpp
+
+# VS Code (amd64 seulement)
+vscode
+# Compatibilité Mac / Wi-Fi sans pilote FreeBSD (bhyve = amd64 seulement)
+wifibox-brcm
+bhyve-firmware
+cpu-microcode-intel
+
+# Aplicativos nativos (PixelLab, Directeur, Sinusoïdale) : dependências de execução (Qt5/PyQt5, Pillow, multimídia, LV2)
+py312-qt5-pyqt
+py312-pillow
+qt5-multimedia
+lilv

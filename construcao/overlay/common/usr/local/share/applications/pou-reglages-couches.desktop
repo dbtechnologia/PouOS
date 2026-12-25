@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Exec=pou-reglages couches
+Icon=pou-canivete
+Terminal=false
+Categories=Settings;
+StartupWMClass=pou-reglages
+Name=Canivete, Eau & Flacon
+Name[fr]=Canivete, Eau et Flacon
+Name[pt_BR]=Canivete, Eau e Flacon
+Name[pt]=Canivete, Eau e Flacon
+Keywords=canivete;eau;flacon;crossfade;gpu;graphics;wine;linux;compat;swap;

@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Exec=evolution -c calendar
+Icon=x-office-calendar
+Terminal=false
+Categories=Office;Calendar;
+StartupWMClass=evolution
+Name=Agenda
+Name[fr]=Agenda
+Name[pt_BR]=Agenda
+Name[pt]=Agenda
+Name[es]=Calendario
+Name[it]=Calendario
+Name[de]=Kalender
+Name[pl]=Kalendarz
+Name[ja]=カレンダー
+Name[en]=Calendar

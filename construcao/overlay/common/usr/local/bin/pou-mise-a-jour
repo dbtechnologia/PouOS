@@ -1,0 +1,6 @@
+#!/bin/sh
+# « Mise à jour de logiciels » : réunie avec la Boutique (un seul endroit pour tout).
+case "$1" in
+  --arriere) exec /usr/local/bin/pou-boutique --arriere ;;
+  *) exec /usr/local/bin/pou-boutique --maj ;;
+esac

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Manuel de pouOS
+Name[pt_BR]=Manual do pouOS
+Name[pt]=Manual do pouOS
+Name[es]=Manual de pouOS
+Name[en]=pouOS Manual
+Exec=xdg-open /usr/local/share/pou/manuel/index.html
+Icon=help-contents
+Categories=System;Documentation;

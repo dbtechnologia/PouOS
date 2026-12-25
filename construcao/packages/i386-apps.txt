@@ -1,0 +1,27 @@
+# Aplicativos nativos (PixelLab, Directeur, Sinusoïdale) na edição Légère i386 : dependências de execução (Qt5/PyQt5, Pillow, multimídia, LV2)
+py312-qt5-pyqt
+py312-pillow
+py312-numpy
+qt5-multimedia
+lilv
+sdl2
+mesa-libs
+libglvnd
+dejavu
+ffmpeg
+gstreamer1-plugins-good
+gstreamer1-plugins-bad
+shared-mime-info
+desktop-file-utils
+
+# Substituts i386 : ces paquets de common.txt n'existent pas dans le dépôt FreeBSD:14:i386
+# (firefox, thunderbird, libreoffice, obs-studio, automount, fusefs-lkl, drm-kmod)
+epiphany
+claws-mail
+abiword
+gnumeric
+simplescreenrecorder
+automounter
+devd-mount
+fusefs-ext2
+scrot

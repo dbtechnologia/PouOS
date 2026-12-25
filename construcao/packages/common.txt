@@ -1,0 +1,112 @@
+# Paquets communs aux deux éditions.
+# Un paquet absent du dépôt est signalé et ignoré par build.sh.
+
+# Graphique
+xorg
+drm-kmod
+xf86-video-scfb
+xf86-input-libinput
+dbus
+
+# Réseau, matériel, montage automatique
+networkmgr
+automount
+fusefs-ntfs
+fusefs-exfat
+fusefs-hfsfuse
+libfsapfs
+fusefs-lkl
+cups
+cups-filters
+bluez-firmware
+
+# Son
+pipewire
+wireplumber
+
+# Système
+doas
+xdg-user-dirs
+xdg-utils
+bsddialog
+rclone
+debootstrap
+file
+
+# Applications
+firefox
+thunderbird
+libreoffice
+mpv
+wine
+
+# Polices et saisie
+# Inter : police fournie par l'overlay (non empaquetée par FreeBSD)
+noto-basic
+noto-emoji
+noto-sans-jp
+fcitx5
+ja-fcitx5-anthy
+
+# LibreOffice localisé (langues du projet)
+fr-libreoffice
+pt_BR-libreoffice
+pt-libreoffice
+it-libreoffice
+es-libreoffice
+pl-libreoffice
+de-libreoffice
+ja-libreoffice
+
+# Dictionnaires
+hunspell
+fr-hunspell
+pt-hunspell     # pt_BR et pt_PT
+it-hunspell
+es-hunspell
+pl-hunspell
+de-hunspell
+en-hunspell
+openvpn
+wireguard-tools
+onboard
+kcharselect
+tesseract
+tesseract-data
+plasma6-spectacle
+usbutils
+pciutils
+kate
+dnsmasq
+
+# Applications hors ligne demandées
+vlc
+obs-studio
+rsync
+libva-utils
+libva-intel-driver
+vulkan-tools
+mesa-demos
+
+# Gestionnaire de paquets (Boutique / mises à jour). La base des paquets installés se génère avec tools/pkgdb/reg.sh
+pkg
+winetricks
+cabextract
+innoextract
+7-zip
+libplist
+fusefs-ifuse
+dmg2img
+darling-dmg
+libfshfs
+hfsutils
+fusefs-ext2
+gnustep
+gnustep-gui
+gnustep-back
+wine-mono
+wine-gecko
+gstreamer1-libav
+asmctl
+webcamd
+socat

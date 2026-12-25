@@ -1,0 +1,10 @@
+[
+{ type: install
+  message: <<EOM
+PixelLab instalado. Opcionais que ampliam os formatos e a IA:
+  pkg install poppler-utils libheif dcraw      # PDF, HEIC/AVIF (iPhone) e RAW de câmera
+  pixellab --cli importar-modelos pixellab-ia_*.deb   # modelos de IA offline
+  pip install onnxruntime                       # IA mais rápida e remoção de objetos LaMa
+EOM
+}
+]

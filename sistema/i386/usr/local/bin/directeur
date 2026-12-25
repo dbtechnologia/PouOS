@@ -1,0 +1,9 @@
+#!/bin/sh
+# Lançador do Directeur
+DIRECTEUR_HOME="/usr/local/share/directeur"
+PYTHONPATH="$DIRECTEUR_HOME${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH
+# pouOS 32 bits : o módulo PyQt6 desta edição é uma ponte para o PyQt5 ; o Directeur usa o PyQt5 diretamente
+DIRECTEUR_QT="${DIRECTEUR_QT:-5}"
+export DIRECTEUR_QT
+exec "${DIRECTEUR_PYTHON:-python3.12}" -m directeur "$@"

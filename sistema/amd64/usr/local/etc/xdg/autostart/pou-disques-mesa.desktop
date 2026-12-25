@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=pouOS — disques sur le bureau
+Name[pt_BR]=pouOS — discos na área de trabalho
+Exec=/usr/local/bin/pou-disques-mesa
+NoDisplay=true
+X-KDE-autostart-phase=2

@@ -1,0 +1,36 @@
+#!/bin/sh
+#
+# pouOS — console silencieuse : texte noir sur fond noir tant que la session
+# graphique n'est pas lancée (démarrage) et dès qu'elle se ferme (arrêt),
+# pour qu'aucun message ni logo BSD/KDE ne s'affiche. Sans effet en mode texte
+# / verbose (voir « Mode texte / diagnostic » au démarrage).
+
+# PROVIDE: pou_silence
+# REQUIRE: FILESYSTEMS
+# BEFORE: pou_detect kld
+# KEYWORD: nojail
+
+. /etc/rc.subr
+
+name="pou_silence"
+rcvar="pou_silence_enable"
+start_cmd="pou_silence_start"
+stop_cmd=":"
+
+pou_silence_actif()
+{
+	[ "$(kenv -q boot_verbose)" != YES ] && [ "$(kenv -q pou.mode)" != texte ] && \
+	    [ "$(kenv -q boot_mute)" != NO ]
+}
+
+pou_silence_start()
+{
+	pou_silence_actif || return 0
+	# texte noir sur noir, curseur caché, écran effacé
+	printf '\033[30;40m\033[?25l\033[2J\033[H' > /dev/ttyv0 2>/dev/null
+	return 0
+}
+
+load_rc_config $name
+: ${pou_silence_enable:=YES}
+run_rc_command "$1"

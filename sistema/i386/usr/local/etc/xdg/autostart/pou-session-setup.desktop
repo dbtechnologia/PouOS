@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=pouOS — réglages de session
+Name[pt_BR]=pouOS — ajustes da sessão
+Exec=/usr/local/bin/pou-session-setup
+NoDisplay=true
+X-KDE-autostart-phase=2

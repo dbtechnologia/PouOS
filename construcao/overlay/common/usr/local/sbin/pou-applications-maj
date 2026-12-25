@@ -1,0 +1,16 @@
+#!/bin/sh
+# pouOS — met à jour le dossier /Applications (comme sur Mac) : un raccourci
+# par application visible du système. Usage : pou-applications-maj [racine]
+# Appelé à la construction de l'image, après chaque installation de paquet
+# et par l'installateur.
+R="${1:-}"
+A="$R/Applications"
+mkdir -p "$A"
+find "$A" -maxdepth 1 -type l -name '*.desktop' -delete 2>/dev/null
+for d in "$R"/usr/local/share/applications/*.desktop; do
+  [ -f "$d" ] || continue
+  grep -q -i -E '^(NoDisplay|Hidden)=true' "$d" && continue
+  grep -q '^Exec=' "$d" || continue
+  grep -q '^Type=Application' "$d" || continue
+  ln -sf "/usr/local/share/applications/$(basename "$d")" "$A/$(basename "$d")"
+done

@@ -1,0 +1,13 @@
+# Valeurs par défaut de pouOS : pas de mise en veille automatique sur secteur
+# (une installation ou une mise à jour ne doit jamais être interrompue par l'inactivité).
+# Sur batterie : mise en veille après 30 min d'inactivité. Le bouton de veille et le Dock restent disponibles.
+[AC][SuspendAndShutdown]
+AutoSuspendAction=0
+
+[Battery][SuspendAndShutdown]
+AutoSuspendAction=1
+AutoSuspendIdleTimeoutSec=1800
+
+[LowBattery][SuspendAndShutdown]
+AutoSuspendAction=1
+AutoSuspendIdleTimeoutSec=600

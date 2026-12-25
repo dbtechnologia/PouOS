@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+Name=Assistant IA
+Name[fr]=Assistant IA
+Name[pt_BR]=Assistente IA
+Name[pt]=Assistente IA
+Name[es]=Asistente IA
+Name[it]=Assistente IA
+Name[de]=KI-Assistent
+Name[pl]=Asystent AI
+Name[ja]=AIアシスタント
+Comment=Assistant d'IA local, 100 % hors ligne
+Comment[pt_BR]=Assistente de IA local, 100% offline
+Comment[en]=Local AI assistant, 100% offline
+Exec=/usr/local/bin/pou-ia
+Icon=pou-logo-couleur
+Terminal=false
+Categories=Utility;
+Keywords=ia;ai;chat;assistant;llm;

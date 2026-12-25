@@ -1,0 +1,21 @@
+pixellab (2.0.0) stable; urgency=medium
+
+  * Interface maleável: divisórias arrastáveis, abas e barras responsivas.
+  * Aceleração gráfica (OpenGL) e de processamento (OpenCV/OpenCL), perfil
+    automático por hardware (32/64 bits, Intel, AMD, ARM, RISC-V).
+  * IA local: recorte com refino de cabelos, remover textos e logomarcas,
+    remoção de objetos (LaMa), super resolução (Real-ESRGAN).
+  * Efeitos com parâmetros e pré-visualização ao vivo; máscaras de camada.
+  * Vetorização em SVG; assistente em linguagem natural; serviço local para
+    a IA do sistema; linha de comando; ações no gerenciador de arquivos.
+  * Formatos: PSD e OpenRaster com camadas (abrir e salvar), HEIC/AVIF, RAW,
+    PNG/TIFF 16 bits, EXR/HDR, SVG, PDF, JPEG 2000, ICO; perfis ICC
+    convertidos para sRGB; EXIF e orientação preservados.
+
+ -- PixelLab <pixellab@example.org>  Tue, 08 Dec 2026 18:00:00 -0300
+
+pixellab (1.0.0) stable; urgency=medium
+
+  * Primeira versão: modos Editor, Fotos, Quadro e Criar.
+
+ -- PixelLab <pixellab@example.org>  Mon, 07 Dec 2026 11:00:00 -0300

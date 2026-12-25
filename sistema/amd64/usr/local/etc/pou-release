@@ -1,0 +1,5 @@
+NAME="pouOS"
+EDITION="pou"
+VERSION="1.0"
+ARCH="amd64"
+FREEBSD="15.1-RELEASE"

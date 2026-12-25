@@ -1,0 +1,12 @@
+{
+ "KPlugin": {
+  "Id": "pouOS-Corail-Relief",
+  "Name": "Corail Relief",
+  "Authors": [
+   {
+    "Name": "Projet pouOS"
+   }
+  ],
+  "License": "CC0-1.0"
+ }
+}

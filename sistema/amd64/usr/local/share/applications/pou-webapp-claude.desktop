@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Exec=/usr/local/bin/pou-webapp claude
+Icon=/usr/local/share/pou/icones/pou-webapp-claude.svg
+Terminal=false
+StartupWMClass=Claude
+Categories=Utility;Office;Education;
+Keywords=claude;ia;ai;chat;
+Name=Claude
+Comment=Assistant Claude d'Anthropic dans sa propre fenêtre (en ligne)
+Comment[pt_BR]=Assistente Claude da Anthropic em janela própria (on-line)
+Comment[pt]=Assistente Claude da Anthropic em janela própria (online)
+Comment[es]=Asistente Claude de Anthropic en su propia ventana (en línea)
+Comment[it]=Assistente Claude di Anthropic nella propria finestra (online)
+Comment[de]=Claude-Assistent von Anthropic im eigenen Fenster (online)
+Comment[pl]=Asystent Claude od Anthropic we własnym oknie (online)
+Comment[ja]=AnthropicのClaudeを専用ウィンドウで(オンライン)
+Comment[en]=Anthropic's Claude assistant in its own window (online)

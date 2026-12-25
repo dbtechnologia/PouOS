@@ -1,0 +1,97 @@
+#!/bin/sh
+#
+# pouOS — démarrage qui apprend (« bootcache »).
+#
+# 1. Pré-chargement : les fichiers lus pendant les derniers démarrages sont
+#    relus en un seul passage séquentiel, en arrière-plan et en basse
+#    priorité. Le noyau les garde en cache : le bureau s'ouvre sans attendre
+#    les lectures dispersées (clé USB, disque dur ancien).
+# 2. Apprentissage : sur un système inscriptible, au premier démarrage puis
+#    après chaque mise à jour de paquets (ou tous les 30 jours), DTrace note
+#    pendant 5 minutes les fichiers ouverts, et la liste est réécrite.
+#
+# Liste apprise   : /var/db/pou/bootcache.list   (système installé)
+# Liste fournie   : /usr/local/share/pou/bootcache.list (système Live)
+# pou.mode=nettoyage (menu de démarrage) efface la liste apprise.
+# pou.enregistrer=1 force l'apprentissage et copie la liste sur le port
+# série (utilisé à la construction de l'image Live).
+#
+# PROVIDE: pou_bootcache
+# REQUIRE: FILESYSTEMS
+# BEFORE: netif
+# KEYWORD: nojail
+
+. /etc/rc.subr
+
+name="pou_bootcache"
+rcvar="pou_bootcache_enable"
+start_cmd="pou_bootcache_start"
+stop_cmd=":"
+
+APPRISE=/var/db/pou/bootcache.list
+FOURNIE=/usr/local/share/pou/bootcache.list
+DUREE=300                       # pou.bootcache.duree pour une autre durée
+
+prechargement()
+{
+	liste="$1"
+	# Lecture séquentielle, priorité minimale : ne ralentit jamais le reste
+	nice -n 20 sh -c "
+		while IFS= read -r f; do
+			[ -f \"\$f\" ] && cat \"\$f\" > /dev/null 2>&1
+		done < '$liste'
+	" > /dev/null 2>&1 &
+}
+
+faut_apprendre()
+{
+	[ "$(kenv -q pou.enregistrer)" = 1 ] && return 0
+	[ -f /etc/diskless ] && return 1                 # Live non persistant
+	[ -f "$APPRISE" ] || return 0
+	[ -f /var/db/pkg/local.sqlite ] && [ /var/db/pkg/local.sqlite -nt "$APPRISE" ] && return 0
+	[ -n "$(find "$APPRISE" -mtime +30 2>/dev/null)" ] && return 0
+	return 1
+}
+
+apprentissage()
+{
+	d="$(kenv -q pou.bootcache.duree)"
+	[ -n "$d" ] && DUREE="$d"
+	(
+		kldload -n dtraceall > /dev/null 2>&1 || exit 0
+		brut=/var/db/pou/bootcache.brut
+		# open : chargeur de bibliothèques (rtld) ; openat : le reste. -Z tolère
+		# une sonde absente selon la version du noyau.
+		dtrace -q -Z -n 'syscall::openat:entry { printf("%s\n", copyinstr(arg1)); } syscall::open:entry { printf("%s\n", copyinstr(arg0)); }' \
+		    -o "$brut" > /dev/null 2>&1 &
+		pid=$!
+		sleep "$DUREE"
+		kill "$pid" 2>/dev/null
+		sleep 2
+		# Chemins absolus de fichiers réguliers du système, sans doublon, dans
+		# l'ordre de première lecture
+		awk '!vu[$0]++' "$brut" | grep -E '^/(usr|lib|libexec|bin|sbin|boot|etc)/' |
+		    grep -vE '^/(usr/home|etc/(master\.passwd|spwd))' |
+		    while IFS= read -r f; do [ -f "$f" ] && echo "$f"; done > "$APPRISE.tmp"
+		mv "$APPRISE.tmp" "$APPRISE"
+		rm -f "$brut"
+		if [ "$(kenv -q pou.enregistrer)" = 1 ] && [ -c /dev/ttyu0 ]; then
+			{ echo "=== POU-BOOTCACHE-DEBUT ==="; cat "$APPRISE"; echo "=== POU-BOOTCACHE-FIN ==="; } > /dev/ttyu0
+		fi
+	) > /dev/null 2>&1 &
+}
+
+pou_bootcache_start()
+{
+	mkdir -p /var/db/pou
+	if [ -s "$APPRISE" ]; then
+		prechargement "$APPRISE"
+	elif [ -s "$FOURNIE" ]; then
+		prechargement "$FOURNIE"
+	fi
+	faut_apprendre && apprentissage
+}
+
+load_rc_config $name
+: ${pou_bootcache_enable:="YES"}
+run_rc_command "$1"

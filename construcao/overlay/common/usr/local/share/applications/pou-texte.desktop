@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Texte en direct
+Name[pt_BR]=Texto ao vivo
+Name[pt]=Texto em direto
+Name[es]=Texto en vivo
+Name[it]=Testo attivo
+Name[de]=Live Text
+Name[pl]=Tekst na żywo
+Name[ja]=テキスト認識
+Name[en]=Live Text
+Comment=Copier le texte d'une zone de l'écran, d'une image ou d'une vidéo (hors ligne)
+Comment[pt_BR]=Copiar o texto de uma área da tela, imagem ou vídeo (offline)
+Exec=/usr/local/bin/pou-texte %F
+Icon=edit-select-text
+MimeType=image/png;image/jpeg;image/webp;image/tiff;image/bmp;
+Categories=Utility;

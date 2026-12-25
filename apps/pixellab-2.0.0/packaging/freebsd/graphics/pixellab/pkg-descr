@@ -1,0 +1,12 @@
+PixelLab combines in a single application:
+
+- Layered image editor: brushes, selections, magic wand, crop, shapes, text,
+  gradients, repair tool, blend modes, effects and color adjustments.
+- Photos: folder library, non-destructive development, auto enhance, curves,
+  selective color, looks, crop/straighten, before/after and batch export.
+- Board: infinite canvas with sticky notes, shapes, images, connectors and pen.
+- Create: text-to-image generation in several styles (offline engine) or via
+  a self-hosted Stable Diffusion server.
+
+Smart tools (background removal, subject selection, super resolution and
+noise reduction) run locally, without internet access.

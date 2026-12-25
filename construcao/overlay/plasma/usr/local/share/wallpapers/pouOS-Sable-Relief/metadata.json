@@ -1,0 +1,12 @@
+{
+ "KPlugin": {
+  "Id": "pouOS-Sable-Relief",
+  "Name": "Sable Relief",
+  "Authors": [
+   {
+    "Name": "Projet pouOS"
+   }
+  ],
+  "License": "CC0-1.0"
+ }
+}

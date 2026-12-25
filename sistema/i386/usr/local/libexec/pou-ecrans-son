@@ -1,0 +1,13 @@
+#!/bin/sh
+# pouOS — qualité du son HDMI / DisplayPort (appelé via doas par pou-ecrans).
+#   pou-ecrans-son UNITE FREQUENCE [defaut|garder]
+# UNITE = numéro pcmN de la sortie HDMI/DP, FREQUENCE = la plus haute fréquence PCM que l'EDID du moniteur annonce.
+# Règle la fréquence et le format 32 bits des canaux virtuels de cette sortie ; « defaut » en fait aussi la sortie par défaut.
+u="$1"; hz="$2"; mode="${3:-garder}"
+case "$u" in ''|*[!0-9]*) exit 2 ;; esac
+[ "$u" -le 31 ] || exit 2
+case "$hz" in 32000|44100|48000|88200|96000|176400|192000) ;; *) exit 2 ;; esac
+sysctl "dev.pcm.$u.play.vchanrate=$hz" >/dev/null 2>&1
+sysctl "dev.pcm.$u.play.vchanformat=s32le:2.0" >/dev/null 2>&1 || sysctl "dev.pcm.$u.play.vchanformat=s24le:2.0" >/dev/null 2>&1
+[ "$mode" = defaut ] && sysctl "hw.snd.default_unit=$u" >/dev/null 2>&1
+exit 0

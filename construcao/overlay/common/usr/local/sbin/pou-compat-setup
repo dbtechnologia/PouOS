@@ -1,0 +1,86 @@
+#!/bin/sh
+#
+# pou-compat-setup — installe l'environnement Linux (Debian) utilisé par
+# Canivete pour les paquets .deb et les programmes Linux.
+#
+#   doas pou-compat-setup [version-debian]     (défaut : bookworm)
+#
+# Environ 400 Mo à télécharger. À lancer une fois, après installation
+# ou depuis la Boutique (« Activer les applications Linux »).
+#
+set -eu
+
+LOCAL=0
+[ "${1:-}" = "--local" ] && { LOCAL=1; shift; }     # démarrage : tout est déjà dans l'ISO, aucun téléchargement
+SUITE="${1:-bookworm}"
+COMPAT=/compat/debian
+
+[ "$(id -u)" = 0 ] || { echo "À lancer avec doas." >&2; exit 1; }
+
+case "$(uname -m)" in
+  amd64) DARCH=amd64; BITS=64 ;;
+  i386)  DARCH=i386;  BITS=32 ;;
+  *) echo "Architecture non prise en charge." >&2; exit 1 ;;
+esac
+
+echo "[pou] Activation du Linuxulator"
+sysrc linux_enable=YES >/dev/null
+service linux start || true
+
+# Les binaires Linux non marqués sont traités comme Linux,
+# et leurs bibliothèques sont cherchées dans /compat/debian.
+for kv in "kern.elf${BITS}.fallback_brand=3" "compat.linux.emul_path=$COMPAT"; do
+  sysctl "$kv" >/dev/null
+  key="${kv%%=*}"
+  grep -q "^$key=" /etc/sysctl.conf 2>/dev/null \
+    && sed -i '' "s|^$key=.*|$kv|" /etc/sysctl.conf \
+    || echo "$kv" >> /etc/sysctl.conf
+done
+
+if [ ! -x "$COMPAT/bin/sh" ]; then
+  [ "$LOCAL" = 1 ] && exit 0
+  command -v debootstrap >/dev/null 2>&1 || pkg install -y debootstrap
+  echo "[pou] Téléchargement de Debian $SUITE ($DARCH)"
+  mkdir -p "$COMPAT"
+  debootstrap --arch="$DARCH" --variant=minbase "$SUITE" "$COMPAT" \
+    http://deb.debian.org/debian/
+fi
+
+echo "[pou] Montages de l'environnement Linux"
+FSTAB_MARK="# pou-compat"
+if ! grep -q "$FSTAB_MARK" /etc/fstab; then
+  cat >> /etc/fstab <<EOF
+$FSTAB_MARK
+devfs      $COMPAT/dev      devfs      rw,late                    0 0
+tmpfs      $COMPAT/dev/shm  tmpfs      rw,late,size=1g,mode=1777  0 0
+fdescfs    $COMPAT/dev/fd   fdescfs    rw,late,linrdlnk           0 0
+linprocfs  $COMPAT/proc     linprocfs  rw,late                    0 0
+linsysfs   $COMPAT/sys      linsysfs   rw,late                    0 0
+/tmp       $COMPAT/tmp      nullfs     rw,late                    0 0
+/home      $COMPAT/home     nullfs     rw,late                    0 0
+EOF
+fi
+mkdir -p "$COMPAT/dev/shm" "$COMPAT/dev/fd" "$COMPAT/proc" "$COMPAT/sys" \
+         "$COMPAT/tmp" "$COMPAT/home"
+mount -al
+
+echo "[pou] Configuration de Debian"
+cp /etc/resolv.conf "$COMPAT/etc/resolv.conf"
+# Environnement livré avec l'ISO (marqueur /var/lib/pou-prepare) : rien à télécharger.
+if [ ! -f "$COMPAT/var/lib/pou-prepare" ] && [ "$LOCAL" = 0 ]; then
+chroot "$COMPAT" /usr/bin/env DEBIAN_FRONTEND=noninteractive /bin/sh -c '
+  apt-get update
+  apt-get install -y --no-install-recommends ca-certificates \
+    libgl1 libgtk-3-0 libnss3 libasound2 libpulse0 libxss1 \
+    fonts-noto-core locales
+'
+fi
+
+# Mêmes utilisateurs et mêmes identifiants dans les deux mondes
+for u in $(pw usershow -a | awk -F: '$3 >= 1000 && $3 < 60000 { print $1 }'); do
+  grep -q "^$u:" "$COMPAT/etc/passwd" || pw usershow "$u" | \
+    awk -F: '{ printf "%s:x:%s:%s:%s:/home/%s:/bin/bash\n", $1, $3, $4, $8, $1 }' \
+    >> "$COMPAT/etc/passwd"
+done
+
+echo "[pou] Environnement Linux prêt. Canivete peut maintenant ouvrir les .deb."

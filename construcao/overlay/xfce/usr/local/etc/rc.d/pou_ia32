@@ -1,0 +1,34 @@
+#!/bin/sh
+#
+# PROVIDE: pou_ia32
+# REQUIRE: FILESYSTEMS
+# BEFORE: LOGIN
+# KEYWORD: nojail
+#
+# pouOS 32 bits (Légère) sur le support universel : le modèle de l'Assistant IA hors ligne est rangé une seule
+# fois sur le support, côté 64 bits. On monte cette vue en lecture seule pour que l'assistant 32 bits l'utilise
+# (aucune copie, aucun espace en plus). Système installé : le modèle est copié par l'installateur.
+. /etc/rc.subr
+name=pou_ia32
+rcvar=pou_ia32_enable
+: ${pou_ia32_enable:=YES}
+start_cmd=pou_ia32_start
+stop_cmd=":"
+pou_ia32_start() {
+  [ -f /usr/local/share/pou/ia/modele.gguf ] && return 0
+  P=/var/run/.pou-iso64   # chemin caché (point) : aucune icône de volume sur le bureau
+  mount -p | awk -v p="$P" '$2==p{f=1} END{exit !f}' && return 0
+  mkdir -p "$P"
+  for d in /dev/iso9660/*; do
+    case "$d" in *Legere*|*legere*) continue ;; esac
+    [ -e "$d" ] || continue
+    if mount -t cd9660 -o ro "$d" "$P" 2>/dev/null; then
+      [ -f "$P/usr/local/share/pou/ia/modele.gguf" ] && return 0
+      umount "$P"
+    fi
+  done
+  rmdir "$P" 2>/dev/null
+  return 0
+}
+load_rc_config $name
+run_rc_command "$1"

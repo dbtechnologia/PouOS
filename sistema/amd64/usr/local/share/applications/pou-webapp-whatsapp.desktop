@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Exec=/usr/local/bin/pou-webapp whatsapp
+Icon=/usr/local/share/pou/icones/pou-webapp-whatsapp.svg
+Terminal=false
+StartupWMClass=WhatsApp
+Categories=Network;InstantMessaging;Chat;
+Keywords=whatsapp;ia;ai;chat;
+Name=WhatsApp
+Comment=Messagerie WhatsApp dans sa propre fenêtre (en ligne)
+Comment[pt_BR]=Mensagens do WhatsApp em janela própria (on-line)
+Comment[pt]=Mensagens do WhatsApp em janela própria (online)
+Comment[es]=Mensajes de WhatsApp en su propia ventana (en línea)
+Comment[it]=Messaggi WhatsApp nella propria finestra (online)
+Comment[de]=WhatsApp-Nachrichten im eigenen Fenster (online)
+Comment[pl]=Wiadomości WhatsApp we własnym oknie (online)
+Comment[ja]=WhatsAppのメッセージを専用ウィンドウで(オンライン)
+Comment[en]=WhatsApp messaging in its own window (online)

@@ -1,0 +1,106 @@
+#!/bin/sh
+#
+# pou-utilisateurs — gestion des comptes (aide root, appelée par Réglages ▸ Utilisateurs).
+#
+#   lister                          JSON : [{"nom","login","uid","admin","maison","volatil"}]
+#   ajouter LOGIN "NOM" LANGUE ADMIN PERM   mot de passe lu sur l'entrée standard (1ère ligne)
+#                                   ADMIN = oui|non ; PERM = oui|non (Live : garder les fichiers de ce compte)
+#   supprimer LOGIN [garder]        supprime le compte (et sa maison, sauf « garder »)
+#   motdepasse LOGIN                nouveau mot de passe lu sur l'entrée standard
+#   admin LOGIN oui|non             ajoute / retire le compte du groupe wheel (doas)
+#   permanence LOGIN oui|non        Live : ce compte garde (oui) ou non (non) ses fichiers entre les démarrages
+#
+# Les comptes sont créés avec pw(8) ; en Live, ils sont recopiés vers la partition de permanence.
+set -u
+UIDMIN=1000
+
+classe() {
+  case "$1" in
+    fr) echo pou_fr ;; ptbr) echo pou_ptbr ;; pt) echo pou_pt ;; it) echo pou_it ;; es) echo pou_es ;;
+    pl) echo pou_pl ;; de) echo pou_de ;; ja) echo pou_ja ;; *) echo pou_en ;;
+  esac
+}
+json_str() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
+live() { [ -f /etc/diskless ]; }
+apres() { live && /usr/local/libexec/pou-persistance sync >/dev/null 2>&1; true; }
+valide() { printf '%s' "$1" | grep -Eq '^[a-z_][a-z0-9_-]{0,31}$'; }
+existe() { pw usershow "$1" >/dev/null 2>&1; }
+
+lister() {
+  printf '['
+  premier=1
+  while IFS=: read -r nom _ uid _ _ _ _ gecos maison shell; do
+    [ "$uid" -ge $UIDMIN ] 2>/dev/null || continue
+    [ "$nom" = nobody ] && continue
+    case "$shell" in */nologin) continue ;; esac
+    adm=false; pw groupshow wheel 2>/dev/null | grep -Eq "[:,]$nom(,|\$)" && adm=true
+    vol=false; [ -f /persist/volatils ] && grep -qx "$nom" /persist/volatils && vol=true
+    [ $premier = 1 ] || printf ','
+    premier=0
+    printf '{"login":"%s","nom":"%s","uid":%s,"admin":%s,"maison":"%s","volatil":%s}' \
+      "$(json_str "$nom")" "$(json_str "${gecos%%,*}")" "$uid" "$adm" "$(json_str "$maison")" "$vol"
+  done < /etc/master.passwd
+  printf ']\n'
+}
+
+ajouter() {
+  login="${1:-}"; nom="${2:-$login}"; langue="${3:-en}"; adm="${4:-non}"; perm="${5:-oui}"
+  valide "$login" || { echo "ERREUR nom d'utilisateur invalide (minuscules, chiffres, - et _)"; exit 2; }
+  existe "$login" && { echo "ERREUR ce nom d'utilisateur existe déjà"; exit 3; }
+  IFS= read -r mdp
+  [ -n "$mdp" ] || { echo "ERREUR mot de passe vide"; exit 4; }
+  groupes=video,operator
+  [ "$adm" = oui ] && groupes=wheel,video,operator
+  printf '%s\n' "$mdp" | pw useradd "$login" -m -c "$nom" -G "$groupes" -L "$(classe "$langue")" -s /bin/sh -h 0 \
+    || { echo "ERREUR création impossible"; exit 5; }
+  # dossiers usuels (Bureau, Documents…) dans la langue du compte
+  su "$login" -c "HOME=/home/$login LANG=$(case $langue in ptbr) echo pt_BR;; pt) echo pt_PT;; fr) echo fr_FR;; es) echo es_ES;; it) echo it_IT;; de) echo de_DE;; pl) echo pl_PL;; ja) echo ja_JP;; *) echo en_US;; esac).UTF-8 xdg-user-dirs-update" >/dev/null 2>&1 || true
+  if live; then
+    if [ "$perm" = non ]; then /usr/local/libexec/pou-persistance utilisateur-volatil "$login" oui; fi
+    # rien d'autre à faire : /home est sur la partition (ou copié par la sync)
+    apres
+  fi
+  echo "ok $login"
+}
+
+supprimer() {
+  login="${1:-}"; existe "$login" || { echo "ERREUR compte inconnu"; exit 3; }
+  uid="$(pw usershow "$login" | cut -d: -f3)"
+  [ "$uid" -ge $UIDMIN ] || { echo "ERREUR compte système"; exit 2; }
+  n=0; while IFS=: read -r _ _ u _; do [ "$u" -ge $UIDMIN ] 2>/dev/null && [ "$u" != 65534 ] && n=$((n+1)); done < /etc/master.passwd
+  [ "$n" -gt 1 ] || { echo "ERREUR c'est le dernier compte"; exit 6; }
+  if [ "${2:-}" = garder ]; then pw userdel "$login"; else pw userdel "$login" -r; fi
+  live && /usr/local/libexec/pou-persistance utilisateur-volatil "$login" non
+  apres; echo ok
+}
+
+motdepasse() {
+  login="${1:-}"; existe "$login" || { echo "ERREUR compte inconnu"; exit 3; }
+  IFS= read -r mdp; [ -n "$mdp" ] || { echo "ERREUR mot de passe vide"; exit 4; }
+  printf '%s\n' "$mdp" | pw usermod "$login" -h 0 || { echo "ERREUR"; exit 5; }
+  apres; echo ok
+}
+
+admin() {
+  login="${1:-}"; existe "$login" || { echo "ERREUR compte inconnu"; exit 3; }
+  if [ "${2:-}" = oui ]; then pw groupmod wheel -m "$login"; else pw groupmod wheel -d "$login" 2>/dev/null; fi
+  apres; echo ok
+}
+
+permanence() {
+  live || { echo "ok"; exit 0; }
+  existe "${1:-}" || { echo "ERREUR compte inconnu"; exit 3; }
+  if [ "${2:-oui}" = oui ]; then /usr/local/libexec/pou-persistance utilisateur-volatil "$1" non
+  else /usr/local/libexec/pou-persistance utilisateur-volatil "$1" oui; fi
+  echo ok
+}
+
+case "${1:-lister}" in
+  lister) lister ;;
+  ajouter) shift; ajouter "$@" ;;
+  supprimer) shift; supprimer "$@" ;;
+  motdepasse) shift; motdepasse "$@" ;;
+  admin) shift; admin "$@" ;;
+  permanence) shift; permanence "$@" ;;
+  *) echo "usage : pou-utilisateurs lister|ajouter|supprimer|motdepasse|admin|permanence" >&2; exit 2 ;;
+esac

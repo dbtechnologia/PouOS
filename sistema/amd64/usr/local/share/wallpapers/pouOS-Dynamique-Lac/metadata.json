@@ -1,0 +1,13 @@
+{
+ "KPlugin": {
+  "Id": "pouOS-Dynamique-Lac",
+  "Name": "Lac (dynamique)",
+  "Authors": [
+   {
+    "Name": "Projet pouOS"
+   }
+  ],
+  "License": "CC0-1.0"
+ },
+ "X-pouOS-Dynamique": "Lac"
+}

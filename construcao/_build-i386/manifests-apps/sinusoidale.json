@@ -1,0 +1,89 @@
+{
+ "name": "sinusoidale",
+ "origin": "audio/sinusoidale",
+ "version": "1.2.1",
+ "comment": "Estação de trabalho de áudio digital (DAW)",
+ "desc": "Sinusoïdale: gravação multipista, MIDI, mixer, efeitos, instrumentos internos e plugins LADSPA/LV2.",
+ "maintainer": "sinusoidale@localhost",
+ "www": "https://example.invalid/sinusoidale",
+ "abi": "FreeBSD:14:i386",
+ "arch": "FreeBSD:14:i386",
+ "prefix": "/usr/local",
+ "flatsize": 2975498,
+ "licenselogic": "single",
+ "licenses": [
+  "MIT"
+ ],
+ "categories": [
+  "audio"
+ ],
+ "deps": {
+  "sdl2": {
+   "origin": "devel/sdl20",
+   "version": "2.32.10_3"
+  },
+  "lilv": {
+   "origin": "audio/lilv",
+   "version": "0.28.0"
+  },
+  "dejavu": {
+   "origin": "x11-fonts/dejavu",
+   "version": "2.37_4"
+  },
+  "libglvnd": {
+   "origin": "graphics/libglvnd",
+   "version": "1.7.0"
+  }
+ },
+ "files": {
+  "/usr/local/share/doc/sinusoidale/README.md": {
+   "sum": "090c6aac2a6fae50aa64e007ad36c88ce21903f7692d1a04124962047d22b500",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/doc/sinusoidale/LICENSE": {
+   "sum": "11efa5010c8225bbafea9c6f0836e96dcc0fee6cfddbd3d42fa5df0f02219ec1",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/doc/sinusoidale/THIRD_PARTY_LICENSES.md": {
+   "sum": "8afc5a54730094b0910b3835b4aad1f27f01821a765bdc5e31d62d28bfff694c",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/icons/hicolor/scalable/apps/sinusoidale.svg": {
+   "sum": "84b8e7ca6cae36f0ad70623238c302bc44be97b33a560cb582a3c7a1179d1750",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/mime/packages/sinusoidale.xml": {
+   "sum": "12360e4f2d4027f3ac423ac895971b163c9dd4de7226bcadccfad34effcc5277",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/applications/sinusoidale.desktop": {
+   "sum": "6fb9ce6058614f0d7b4d683c04e22dd81ab4bfad410648bd00a2a9a52832f560",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/bin/sinusoidale": {
+   "sum": "69069a3786de4e851d5dd8dcee9362e5d843279961458de51cea7efe8b307431",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0755"
+  }
+ },
+ "directories": {
+  "/usr/local/share/doc/sinusoidale": {
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0755"
+  }
+ }
+}

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Exec=pou-reglages comptes
+Icon=mail-message
+Terminal=false
+Categories=Settings;
+StartupWMClass=pou-reglages
+Name=Internet Accounts
+Name[fr]=Comptes Internet
+Name[pt_BR]=Contas da Internet
+Name[pt]=Contas da Internet
+Keywords=gmail;outlook;icloud;proton;email;accounts;

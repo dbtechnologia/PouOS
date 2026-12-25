@@ -1,0 +1,140 @@
+#!/usr/local/bin/python3.12
+"""pou-mac — dit, AVANT l'installation, ce que pouOS peut ou ne peut pas faire sur ce Mac.
+
+  pou-mac                       JSON pour cette machine
+  pou-mac --modele MacBookPro15,1 [--lang pt-BR]   simule un modèle (test)
+
+Sortie : {"mac": bool, "modele": str, "niveau": "ok|partiel|bloque", "messages": [{"id","gravite","texte"}]}
+gravite : bloque (ne pas installer sur le disque interne sans comprendre) | attention | info
+Aucun Mac n'a encore été testé : la liste suit ce que le FreeBSD sait faire, pas des essais.
+"""
+import json, os, re, subprocess, sys
+
+L = ("fr", "pt", "es", "it", "de", "pl", "ja", "en")
+M = {
+"t2": ("bloque", [
+ "Ce Mac a la puce de sécurité T2 : son SSD, son clavier et son pavé tactile passent par elle et pouOS n'a pas de pilote pour cela. Le disque interne ne sera très probablement pas visible. Autorisez le démarrage externe (Utilitaire de sécurité au démarrage) et testez d'abord en Live ; n'installez pas sur le disque interne tant que vous ne le voyez pas.",
+ "Este Mac tem o chip de segurança T2: o SSD, o teclado e o trackpad passam por ele e o pouOS não tem driver para isso. Muito provavelmente o disco interno não aparecerá. Permita a inicialização externa (Utilitário de Segurança de Inicialização) e teste primeiro no Live; não instale no disco interno enquanto não o vir.",
+ "Este Mac tiene el chip de seguridad T2: el SSD, el teclado y el trackpad pasan por él y pouOS no tiene controlador para eso. Muy probablemente el disco interno no aparecerá. Permita el arranque externo (Utilidad de Seguridad de Arranque) y pruebe primero en Live; no instale en el disco interno mientras no lo vea.",
+ "Questo Mac ha il chip di sicurezza T2: SSD, tastiera e trackpad passano da lì e pouOS non ha driver per questo. Molto probabilmente il disco interno non sarà visibile. Consenti l'avvio esterno (Utility Sicurezza Avvio) e prova prima in Live; non installare sul disco interno finché non lo vedi.",
+ "Dieser Mac hat den T2-Sicherheitschip: SSD, Tastatur und Trackpad laufen darüber, und pouOS hat dafür keinen Treiber. Die interne Platte wird sehr wahrscheinlich nicht sichtbar sein. Erlauben Sie den Start von extern (Startsicherheitsdienstprogramm) und testen Sie zuerst im Live-Modus; installieren Sie nicht auf die interne Platte, solange Sie sie nicht sehen.",
+ "Ten Mac ma chip bezpieczeństwa T2: przechodzą przez niego dysk SSD, klawiatura i gładzik, a pouOS nie ma do tego sterownika. Dysk wewnętrzny bardzo prawdopodobnie nie będzie widoczny. Zezwól na uruchamianie z zewnątrz (Narzędzie zabezpieczeń rozruchu) i najpierw przetestuj w trybie Live; nie instaluj na dysku wewnętrznym, dopóki go nie widzisz.",
+ "この Mac には T2 セキュリティチップがあり、SSD・キーボード・トラックパッドがそれを経由します。pouOS にはそのドライバがなく、内蔵ディスクはおそらく認識されません。外部起動を許可し(起動セキュリティユーティリティ)、まず Live で試してください。内蔵ディスクが見えるまでは内蔵ディスクにインストールしないでください。",
+ "This Mac has the T2 security chip: its SSD, keyboard and trackpad go through it and pouOS has no driver for that. The internal disk will very likely not be visible. Allow external boot (Startup Security Utility) and test in Live first; do not install on the internal disk until you can see it."]),
+"spi": ("attention", [
+ "Clavier et pavé tactile intégrés de ce modèle : probablement non pris en charge. Gardez un clavier et une souris USB sous la main.",
+ "Teclado e trackpad internos deste modelo: provavelmente sem suporte. Deixe um teclado e um mouse USB à mão.",
+ "Teclado y trackpad integrados de este modelo: probablemente sin soporte. Tenga a mano un teclado y un ratón USB.",
+ "Tastiera e trackpad integrati di questo modello: probabilmente non supportati. Tieni a portata di mano tastiera e mouse USB.",
+ "Eingebaute Tastatur und Trackpad dieses Modells: wahrscheinlich nicht unterstützt. Halten Sie eine USB-Tastatur und -Maus bereit.",
+ "Wbudowana klawiatura i gładzik tego modelu: prawdopodobnie bez wsparcia. Miej pod ręką klawiaturę i mysz USB.",
+ "このモデルの内蔵キーボードとトラックパッドは、おそらく対応していません。USB キーボードとマウスを用意してください。",
+ "This model's built-in keyboard and trackpad: probably not supported. Keep a USB keyboard and mouse at hand."]),
+"wifi": ("attention", [
+ "Le Wi‑Fi interne des Mac est presque toujours Broadcom, sans pilote FreeBSD. pouOS essaie de l'activer avec Wifibox (le pilote Linux tourne dans une petite machine virtuelle qui reçoit la puce) : cela a fonctionné sur certains MacBook Pro, mais c'est expérimental et dépend du processeur (IOMMU). Gardez un câble Ethernet (adaptateur USB) pour la première connexion.",
+ "O Wi-Fi interno dos Macs quase sempre é Broadcom, sem driver FreeBSD. O pouOS tenta ativá-lo com o Wifibox (o driver Linux roda numa pequena máquina virtual que recebe o chip): funcionou em alguns MacBook Pro, mas é experimental e depende do processador (IOMMU). Tenha um cabo Ethernet (adaptador USB) para a primeira conexão.",
+ "El Wi-Fi interno de los Mac casi siempre es Broadcom, sin controlador FreeBSD. pouOS intenta activarlo con Wifibox (el controlador Linux corre en una pequeña máquina virtual que recibe el chip): funcionó en algunos MacBook Pro, pero es experimental y depende del procesador (IOMMU). Tenga un cable Ethernet (adaptador USB) para la primera conexión.",
+ "Il Wi-Fi interno dei Mac è quasi sempre Broadcom, senza driver FreeBSD. pouOS prova ad attivarlo con Wifibox (il driver Linux gira in una piccola macchina virtuale che riceve il chip): ha funzionato su alcuni MacBook Pro, ma è sperimentale e dipende dal processore (IOMMU). Tieni un cavo Ethernet (adattatore USB) per la prima connessione.",
+ "Das interne WLAN der Macs ist fast immer von Broadcom, ohne FreeBSD-Treiber. pouOS versucht, es mit Wifibox zu aktivieren (der Linux-Treiber läuft in einer kleinen virtuellen Maschine, die den Chip erhält): bei manchen MacBook Pro hat das funktioniert, ist aber experimentell und vom Prozessor (IOMMU) abhängig. Halten Sie für die erste Verbindung ein Ethernet-Kabel (USB-Adapter) bereit.",
+ "Wewnętrzne Wi-Fi w Macach to prawie zawsze Broadcom, bez sterownika FreeBSD. pouOS próbuje je włączyć przez Wifibox (sterownik Linuksa działa w małej maszynie wirtualnej, która dostaje układ): zadziałało w niektórych MacBookach Pro, ale jest eksperymentalne i zależy od procesora (IOMMU). Miej kabel Ethernet (adapter USB) do pierwszego połączenia.",
+ "Mac の内蔵 Wi-Fi はほぼ Broadcom で、FreeBSD のドライバがありません。pouOS は Wifibox(チップを受け取る小さな仮想マシンで Linux ドライバを動かす)で有効化を試みます。一部の MacBook Pro では動作しましたが、実験的でプロセッサ(IOMMU)に依存します。最初の接続用に Ethernet ケーブル(USB アダプタ)を用意してください。",
+ "A Mac's internal Wi-Fi is almost always Broadcom, with no FreeBSD driver. pouOS tries to enable it with Wifibox (the Linux driver runs in a small virtual machine that receives the chip): it worked on some MacBook Pro models, but it is experimental and depends on the processor (IOMMU). Keep an Ethernet cable (USB adapter) for the first connection."]),
+"apfs": ("info", [
+ "Le disque du Mac est en APFS : pouOS ne s'installe pas dedans. Pour garder macOS, réduisez-le d'abord dans macOS (Utilitaire de disque → Partitionner), puis choisissez « À côté ». Sinon, tout le disque est effacé.",
+ "O disco do Mac é APFS: o pouOS não se instala nele. Para manter o macOS, reduza-o antes no macOS (Utilitário de Disco → Partição) e escolha «Ao lado». Caso contrário, o disco inteiro é apagado.",
+ "El disco del Mac es APFS: pouOS no se instala en él. Para conservar macOS, redúzcalo antes en macOS (Utilidad de Discos → Particionar) y elija «Al lado». Si no, se borra todo el disco.",
+ "Il disco del Mac è APFS: pouOS non si installa al suo interno. Per mantenere macOS, riducilo prima in macOS (Utility Disco → Partizione) e scegli «Accanto». Altrimenti l'intero disco viene cancellato.",
+ "Die Mac-Platte ist APFS: pouOS wird nicht darin installiert. Um macOS zu behalten, verkleinern Sie es zuerst in macOS (Festplattendienstprogramm → Partitionieren) und wählen Sie »Daneben«. Sonst wird die ganze Platte gelöscht.",
+ "Dysk Maca jest w APFS: pouOS nie instaluje się w nim. Aby zachować macOS, najpierw zmniejsz go w macOS (Narzędzie dyskowe → Partycjonuj) i wybierz „Obok”. W przeciwnym razie cały dysk zostanie wymazany.",
+ "Mac のディスクは APFS です。pouOS はその中にはインストールできません。macOS を残すには、先に macOS で縮小し(ディスクユーティリティ → パーティション)、「隣に」を選んでください。それ以外はディスク全体が消去されます。",
+ "The Mac's disk is APFS: pouOS does not install inside it. To keep macOS, shrink it first in macOS (Disk Utility → Partition), then choose “Alongside”. Otherwise the whole disk is erased."]),
+"boot": ("info", [
+ "Pour démarrer pouOS ensuite, maintenez la touche Option (⌥) au démarrage du Mac et choisissez-le.",
+ "Para iniciar o pouOS depois, segure a tecla Option (⌥) ao ligar o Mac e escolha-o.",
+ "Para arrancar pouOS después, mantenga pulsada la tecla Opción (⌥) al encender el Mac y elíjalo.",
+ "Per avviare pouOS in seguito, tieni premuto il tasto Opzione (⌥) all'accensione del Mac e sceglilo.",
+ "Um pouOS danach zu starten, halten Sie beim Einschalten des Macs die Wahltaste (⌥) gedrückt und wählen Sie es aus.",
+ "Aby później uruchomić pouOS, przytrzymaj klawisz Option (⌥) przy starcie Maca i wybierz go.",
+ "このあと pouOS を起動するには、Mac の起動時に Option(⌥)キーを押し続けて選んでください。",
+ "To start pouOS afterwards, hold the Option (⌥) key when the Mac starts and choose it."]),
+"inconnu": ("info", [
+ "Modèle de Mac non référencé : aucun avis possible. Testez d'abord en Live.",
+ "Modelo de Mac não listado: não há avaliação possível. Teste primeiro no Live.",
+ "Modelo de Mac no listado: no hay evaluación posible. Pruebe primero en Live.",
+ "Modello di Mac non elencato: nessuna valutazione possibile. Prova prima in Live.",
+ "Mac-Modell nicht erfasst: keine Einschätzung möglich. Testen Sie zuerst im Live-Modus.",
+ "Model Maca nieuwzględniony: nie można go ocenić. Najpierw przetestuj w trybie Live.",
+ "未登録の Mac モデルです。判断できません。まず Live で試してください。",
+ "Mac model not listed: no assessment possible. Test in Live first."]),
+"non_teste": ("info", [
+ "pouOS n'a encore été essayé sur aucun Mac : caméra, son, Bluetooth, luminosité et mise en veille sont à vérifier en Live avant d'installer.",
+ "O pouOS ainda não foi testado em nenhum Mac: câmera, som, Bluetooth, brilho e suspensão devem ser conferidos no Live antes de instalar.",
+ "pouOS aún no se ha probado en ningún Mac: cámara, sonido, Bluetooth, brillo y suspensión deben comprobarse en Live antes de instalar.",
+ "pouOS non è ancora stato provato su nessun Mac: fotocamera, audio, Bluetooth, luminosità e sospensione vanno verificati in Live prima di installare.",
+ "pouOS wurde noch auf keinem Mac getestet: Kamera, Ton, Bluetooth, Helligkeit und Ruhezustand bitte vor der Installation im Live-Modus prüfen.",
+ "pouOS nie był jeszcze testowany na żadnym Macu: kamerę, dźwięk, Bluetooth, jasność i uśpienie sprawdź w trybie Live przed instalacją.",
+ "pouOS はまだどの Mac でもテストされていません。インストール前に Live でカメラ・音・Bluetooth・明るさ・スリープを確認してください。",
+ "pouOS has not been tested on any Mac yet: check camera, sound, Bluetooth, brightness and sleep in Live before installing."]),
+}
+ORDRE = ("t2", "spi", "wifi", "apfs", "boot", "non_teste", "inconnu")
+RE = re.compile(r"^(MacBookPro|MacBookAir|MacBook|Macmini|iMacPro|iMac|MacPro)(\d+),(\d+)$")
+
+
+def kenv(n):
+    try:
+        return subprocess.run(["kenv", "-q", n], capture_output=True, text=True, timeout=4).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def langue(a):
+    for c in (a, os.environ.get("POU_LANG", ""), (open("/var/run/pou-langue").read().strip() if os.path.exists("/var/run/pou-langue") else ""),
+              os.environ.get("LANG", "")):
+        c = (c or "").lower()
+        if c.startswith("pt"):
+            return "pt"
+        for k in L:
+            if c.startswith(k):
+                return k
+    return "fr"
+
+
+def classer(modele):
+    """Identifiants des problèmes connus pour ce modèle (selon ce que FreeBSD sait faire)."""
+    m = RE.match(modele)
+    if not m:
+        return ["inconnu"]
+    fam, n = m.group(1), int(m.group(2))
+    ids = []
+    if ((fam == "MacBookPro" and n >= 15) or (fam == "MacBookAir" and n >= 8) or (fam == "Macmini" and n >= 8)
+            or (fam == "iMac" and n >= 20) or fam in ("iMacPro", "MacPro") and (fam == "iMacPro" or n >= 7)):
+        ids.append("t2")
+    elif (fam == "MacBook" and n >= 8) or (fam == "MacBookPro" and n in (12, 13, 14)):
+        ids.append("spi")
+    if fam.startswith("MacBook") or fam in ("iMac", "Macmini", "iMacPro", "MacPro"):
+        ids.append("wifi")
+    return ids
+
+
+def verifier(modele, lang):
+    ids = classer(modele)
+    ids += ["apfs", "boot", "non_teste"]
+    ids = sorted(set(ids), key=ORDRE.index)
+    msgs = [{"id": i, "gravite": M[i][0], "texte": M[i][1][L.index(lang)]} for i in ids]
+    niv = "bloque" if any(x["gravite"] == "bloque" for x in msgs) else ("partiel" if any(x["id"] in ("spi", "wifi", "inconnu") for x in msgs) else "ok")
+    return {"mac": True, "modele": modele, "niveau": niv, "messages": msgs}
+
+
+def main(a):
+    mod = a[a.index("--modele") + 1] if "--modele" in a else ""
+    lg = langue(a[a.index("--lang") + 1] if "--lang" in a else "")
+    if not mod:
+        if "apple" not in kenv("smbios.system.maker").lower():
+            print(json.dumps({"mac": False})); return 0
+        mod = kenv("smbios.system.product")
+    print(json.dumps(verifier(mod, lg), ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

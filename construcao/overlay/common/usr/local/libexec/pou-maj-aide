@@ -1,0 +1,59 @@
+#!/bin/sh
+# pouOS — mises à jour (appelé via doas par « Mise à jour de logiciels »).
+#   verifier        liste « nom ancienne -> nouvelle » des apps à mettre à jour
+#   apps            installe les mises à jour des apps (pkg)
+#   systeme-verifier « oui » si des correctifs FreeBSD sont disponibles
+#   systeme         installe les correctifs FreeBSD (freebsd-update)
+#   installer NOM | retirer NOM   boutique ; linux-verifier | linux : couche Linux (Debian) ; reseau : Internet joignable ?
+export ASSUME_ALWAYS_YES=yes PAGER=cat
+case "$1" in
+verifier)
+  pkg update -q >/dev/null 2>&1 || { echo "erreur reseau"; exit 1; }
+  pkg upgrade -n 2>/dev/null | awk '/^\t[^ ]+: [^ ]+ -> [^ ]+/ {sub(/^\t/,""); sub(/:/,""); print}' ;;
+apps)
+  pkg upgrade -y 2>&1 | tail -20
+  /bin/sh /usr/local/sbin/pou-applications-maj 2>/dev/null
+  kldxref /boot/modules 2>/dev/null
+  # Compatibilité : Wi-Fi par Wifibox (le guest Linux est mis à jour avec le paquet), pilotes, microcode
+  /usr/local/libexec/pou-wifibox-auto >/dev/null 2>&1
+  service wifibox status >/dev/null 2>&1 && service wifibox restart guest >/dev/null 2>&1
+  /usr/local/libexec/pou-persistance paquets >/dev/null 2>&1   # Live avec stockage persistant : mise à jour gardée
+  echo "termine" ;;
+systeme-verifier)
+  freebsd-update --not-running-from-cron fetch 2>/dev/null | grep -q -E 'will be updated|seront' && echo oui || echo non ;;
+systeme)
+  freebsd-update --not-running-from-cron fetch >/dev/null 2>&1
+  freebsd-update --not-running-from-cron install 2>&1 | tail -5
+  echo "termine" ;;
+installer)
+  # installe un paquet du catalogue (nom validé)
+  case "$2" in ""|*[!A-Za-z0-9._+-]*) exit 2 ;; esac
+  pkg update -q >/dev/null 2>&1 || { echo "erreur reseau"; exit 1; }
+  pkg install -y "$2" 2>&1 | tail -15
+  /bin/sh /usr/local/sbin/pou-applications-maj 2>/dev/null
+  kldxref /boot/modules 2>/dev/null
+  /usr/local/libexec/pou-persistance paquets >/dev/null 2>&1   # Live avec stockage persistant : installation gardée
+  echo "termine" ;;
+retirer)
+  case "$2" in ""|*[!A-Za-z0-9._+-]*) exit 2 ;; esac
+  pkg delete -y "$2" 2>&1 | tail -10
+  /bin/sh /usr/local/sbin/pou-applications-maj 2>/dev/null
+  /usr/local/libexec/pou-persistance paquets >/dev/null 2>&1
+  echo "termine" ;;
+linux-verifier)
+  # couche Linux (Debian) : liste « nom ancienne -> nouvelle »
+  [ -x /compat/debian/usr/bin/apt-get ] || exit 0
+  cp /etc/resolv.conf /compat/debian/etc/resolv.conf 2>/dev/null
+  chroot /compat/debian /usr/bin/env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get update -qq >/dev/null 2>&1 || { echo "erreur reseau"; exit 1; }
+  chroot /compat/debian /usr/bin/apt-get -s -qq upgrade 2>/dev/null | awk '/^Inst / {v=$3; gsub(/[\[\]]/,"",v); print $2" "v" -> *"}' ;;
+linux)
+  [ -x /compat/debian/usr/bin/apt-get ] || exit 0
+  cp /etc/resolv.conf /compat/debian/etc/resolv.conf 2>/dev/null
+  chroot /compat/debian /usr/bin/env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get -y -qq upgrade 2>&1 | tail -10
+  /bin/sh /usr/local/sbin/pou-applications-maj 2>/dev/null
+  echo "termine" ;;
+reseau)
+  # 0 si Internet joignable (test rapide)
+  fetch -q -T 6 -o /dev/null https://pkg.freebsd.org/ >/dev/null 2>&1 && echo oui || echo non ;;
+*) exit 2 ;;
+esac

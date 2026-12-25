@@ -1,0 +1,12 @@
+{
+ "KPlugin": {
+  "Id": "pouOS-Indigo-Ruban",
+  "Name": "Indigo Ruban",
+  "Authors": [
+   {
+    "Name": "Projet pouOS"
+   }
+  ],
+  "License": "CC0-1.0"
+ }
+}

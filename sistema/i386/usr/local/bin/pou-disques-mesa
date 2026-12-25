@@ -1,0 +1,119 @@
+#!/usr/local/bin/python3.12
+"""pouOS — icônes des disques internes et externes sur le bureau.
+
+Lancé à l'ouverture de session (autostart). Toutes les 4 secondes, pour chaque volume monté, crée (ou retire)
+un raccourci sur le bureau : clic = ouvre le disque. Réglages ▸ Disques sur le bureau : deux interrupteurs
+(disques internes, disques externes). Les raccourcis portent la marque X-Pou-Disque et ne touchent jamais
+les autres fichiers du bureau.
+"""
+import json, os, re, subprocess, sys, time
+
+CONF = os.path.expanduser("~/.config/pou/disques-mesa.json")
+DEFAUT = {"internes": True, "externes": True}
+EXTERNES = ("da", "mmcsd", "cd", "umass", "sd")        # clés USB, cartes SD, disques USB, CD/DVD
+SYSTEME = ("/", "/boot/efi", "/tmp", "/var", "/dev", "/proc", "/home", "/persist", "/usr", "/etc", "/compat",
+           "/compat/linux", "/var/pou-ram", "/dev/fd")
+FS_OK = ("ufs", "zfs", "msdosfs", "exfat", "ntfs", "fusefs", "ext2fs", "cd9660", "udf", "hfs", "apfs", "ext4", "reiserfs")
+
+
+def sh(*c, t=6):
+    try:
+        return subprocess.run(c, capture_output=True, text=True, timeout=t).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def reglages():
+    try:
+        d = json.load(open(CONF))
+    except (OSError, ValueError):
+        d = {}
+    return {k: bool(d.get(k, v)) for k, v in DEFAUT.items()}
+
+
+def bureau():
+    d = sh("xdg-user-dir", "DESKTOP").strip() or os.path.expanduser("~/Desktop")
+    return d if os.path.isdir(d) else os.path.expanduser("~/Desktop")
+
+
+def disque_de(dev):
+    m = re.match(r"/dev/(?:(?:gpt|ufs|msdosid|msdos|ntfs|ext2fs|iso9660)/)?([a-z]+)\d*", dev)
+    return m.group(1) if m else ""
+
+
+def volumes(live):
+    """[(nom, point de montage, externe?, racine?)] pour les volumes montés intéressants."""
+    res = []
+    for l in sh("mount", "-p").splitlines():
+        p = l.split()
+        if len(p) < 3:
+            continue
+        dev, pt, fs = p[0], p[1], p[2]
+        if fs not in FS_OK:
+            continue
+        if fs == "fusefs":                       # ntfs-3g, exfat… : dev du type /dev/da1s1
+            if not dev.startswith("/dev/"):
+                continue
+        if fs == "zfs":
+            if "/" not in dev or pt in ("/", "none", "legacy") or pt in SYSTEME:
+                continue
+        if pt in SYSTEME and pt != "/":
+            continue
+        if pt == "/":
+            if live:                              # le Live est en lecture seule : pas d'icône « disque système »
+                continue
+            res.append(("pouOS", "/", False, True)); continue
+        base = disque_de(dev)
+        ext = base.startswith(EXTERNES) or pt.startswith(("/media/", "/run/media/"))
+        nom = os.path.basename(pt.rstrip("/")) or pt
+        res.append((nom, pt, ext, False))
+    return res
+
+
+def ecrire(chemin, nom, pt, ext, racine):
+    icone = "drive-removable-media-usb" if ext else ("computer" if racine else "drive-harddisk")
+    texte = ("[Desktop Entry]\nType=Link\nName=%s\nIcon=%s\nURL=file://%s\nX-Pou-Disque=1\nX-Pou-Montage=%s\n"
+             % (nom, icone, pt, pt))
+    try:
+        if os.path.exists(chemin) and open(chemin).read() == texte:
+            return
+        open(chemin, "w").write(texte)
+        os.chmod(chemin, 0o755)
+    except OSError:
+        pass
+
+
+def passage():
+    r = reglages()
+    b = bureau()
+    live = os.path.exists("/etc/diskless")
+    voulus = {}
+    if r["internes"] or r["externes"]:
+        for nom, pt, ext, racine in volumes(live):
+            if (ext and r["externes"]) or (not ext and r["internes"]):
+                nom = re.sub(r"[^\w .+()-]", "_", nom) or "disque"
+                voulus["pouos-disque-%s.desktop" % nom] = (nom, pt, ext, racine)
+    try:
+        existants = [f for f in os.listdir(b) if f.startswith("pouos-disque-") and f.endswith(".desktop")]
+    except OSError:
+        return
+    for f in existants:
+        if f not in voulus:
+            try:
+                os.remove(os.path.join(b, f))
+            except OSError:
+                pass
+    for f, (nom, pt, ext, racine) in voulus.items():
+        ecrire(os.path.join(b, f), nom, pt, ext, racine)
+
+
+def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "une-fois":
+        passage(); return 0
+    while True:
+        passage()
+        time.sleep(4)
+
+
+if __name__ == "__main__":
+    sys.exit(main() or 0)

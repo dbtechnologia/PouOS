@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Canivete
+Comment=Ouvrir les programmes Windows, Linux et FreeBSD
+Comment[pt_BR]=Abrir programas de Windows, Linux e FreeBSD
+Exec=pou-canivete choisir %f
+Icon=pou-canivete
+NoDisplay=true
+MimeType=application/vnd.debian.binary-package;application/x-rpm;application/x-redhat-package-manager;application/x-ms-dos-executable;application/x-msdownload;application/x-msi;application/x-ms-shortcut;application/x-bat;application/x-executable;application/vnd.appimage;application/x-apple-diskimage;application/x-freebsd-pkg;

@@ -1,0 +1,219 @@
+#!/usr/local/bin/python3.12
+"""pouOS — Informations système et gestion du matériel (comme « Informations système » du Mac).
+
+Liste tout le matériel par catégorie (processeur, mémoire, graphisme, réseau, son,
+stockage, USB, batterie, capteurs), indique le pilote utilisé et son paquet .kext,
+et permet de charger un pilote proposé ou de l'activer au démarrage.
+"""
+import glob, os, plistlib, re, subprocess, sys
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QVBoxLayout, QListWidget, QListWidgetItem,
+                             QTreeWidget, QTreeWidgetItem, QPushButton, QLabel, QMessageBox, QSplitter)
+
+KEXT = ["doas", "-n", "/usr/local/sbin/pou-kext"]
+l = os.environ.get("LANG", "fr"); l = "ptbr" if l.startswith("pt_BR") else l[:2]
+T = {
+ "fr": dict(titre="Informations système", cats=["Vue d'ensemble", "Processeur", "Mémoire", "Graphisme", "Réseau", "Son",
+            "Stockage", "USB", "Batterie", "Capteurs", "Pilotes (.kext)"], app="Appareil", pil="Pilote", etat="État",
+            actif="actif", aucun="aucun pilote", charger="Charger le pilote", demarrage="Charger à chaque démarrage",
+            ok="Pilote chargé.", echec="Impossible de charger ce pilote.", actualiser="Actualiser", fermer="Fermer"),
+ "ptbr": dict(titre="Informações do Sistema", cats=["Visão geral", "Processador", "Memória", "Gráficos", "Rede", "Áudio",
+            "Armazenamento", "USB", "Bateria", "Sensores", "Drivers (.kext)"], app="Dispositivo", pil="Driver", etat="Estado",
+            actif="ativo", aucun="sem driver", charger="Carregar driver", demarrage="Carregar a cada inicialização",
+            ok="Driver carregado.", echec="Não foi possível carregar este driver.", actualiser="Atualizar", fermer="Fechar"),
+ "en": dict(titre="System Information", cats=["Overview", "Processor", "Memory", "Graphics", "Network", "Audio",
+            "Storage", "USB", "Battery", "Sensors", "Drivers (.kext)"], app="Device", pil="Driver", etat="Status",
+            actif="active", aucun="no driver", charger="Load driver", demarrage="Load at every startup",
+            ok="Driver loaded.", echec="Could not load this driver.", actualiser="Refresh", fermer="Close"),
+}
+T["pt"] = T["ptbr"]
+def _l(titre, cats, app, pil, etat, actif, aucun, charger, demarrage, ok, echec, actualiser, fermer):
+    return dict(titre=titre, cats=cats, app=app, pil=pil, etat=etat, actif=actif, aucun=aucun, charger=charger,
+                demarrage=demarrage, ok=ok, echec=echec, actualiser=actualiser, fermer=fermer)
+T["es"] = _l("Información del sistema", ["Resumen", "Procesador", "Memoria", "Gráficos", "Red", "Audio", "Almacenamiento", "USB", "Batería", "Sensores", "Controladores (.kext)"],
+             "Dispositivo", "Controlador", "Estado", "activo", "sin controlador", "Cargar controlador", "Cargar en cada arranque",
+             "Controlador cargado.", "No se pudo cargar este controlador.", "Actualizar", "Cerrar")
+T["it"] = _l("Informazioni di sistema", ["Panoramica", "Processore", "Memoria", "Grafica", "Rete", "Audio", "Archiviazione", "USB", "Batteria", "Sensori", "Driver (.kext)"],
+             "Dispositivo", "Driver", "Stato", "attivo", "nessun driver", "Carica driver", "Carica a ogni avvio",
+             "Driver caricato.", "Impossibile caricare questo driver.", "Aggiorna", "Chiudi")
+T["de"] = _l("Systeminformationen", ["Übersicht", "Prozessor", "Speicher", "Grafik", "Netzwerk", "Audio", "Speichergeräte", "USB", "Akku", "Sensoren", "Treiber (.kext)"],
+             "Gerät", "Treiber", "Status", "aktiv", "kein Treiber", "Treiber laden", "Bei jedem Start laden",
+             "Treiber geladen.", "Dieser Treiber konnte nicht geladen werden.", "Aktualisieren", "Schließen")
+T["pl"] = _l("Informacje o systemie", ["Przegląd", "Procesor", "Pamięć", "Grafika", "Sieć", "Dźwięk", "Pamięć masowa", "USB", "Bateria", "Czujniki", "Sterowniki (.kext)"],
+             "Urządzenie", "Sterownik", "Stan", "aktywny", "brak sterownika", "Załaduj sterownik", "Ładuj przy każdym uruchomieniu",
+             "Sterownik załadowany.", "Nie udało się załadować sterownika.", "Odśwież", "Zamknij")
+T["ja"] = _l("システム情報", ["概要", "プロセッサ", "メモリ", "グラフィックス", "ネットワーク", "オーディオ", "ストレージ", "USB", "バッテリー", "センサー", "ドライバ(.kext)"],
+             "デバイス", "ドライバ", "状態", "有効", "ドライバなし", "ドライバを読み込む", "起動時に毎回読み込む",
+             "ドライバを読み込みました。", "このドライバを読み込めませんでした。", "更新", "閉じる")
+L = T.get(l, T["en"])
+
+
+def sh(*c):
+    try:
+        return subprocess.run(c, capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def pci():
+    """[(classe, vendeur, nom, pilote ou None)]"""
+    res, cur = [], None
+    for ligne in sh("pciconf", "-lv").splitlines():
+        if not ligne.startswith(" "):
+            m = re.match(r"^(\S+?)@\S+:\s+class=0x([0-9a-f]{6}).*vendor=0x([0-9a-f]{4})", ligne)
+            if m:
+                pil = None if m.group(1).startswith("none") else re.sub(r"\d+$", "", m.group(1))
+                cur = {"classe": m.group(2), "vendeur": m.group(3), "pilote": pil, "nom": "", "fab": ""}
+                res.append(cur)
+        elif cur is not None:
+            if "vendor" in ligne and "=" in ligne:
+                cur["fab"] = ligne.split("=", 1)[1].strip().strip("'")
+            elif "device" in ligne and "=" in ligne:
+                cur["nom"] = ligne.split("=", 1)[1].strip().strip("'")
+    return res
+
+
+def kexts():
+    res = {}
+    for p in glob.glob("/System/Library/Extensions/**/*.kext", recursive=True) + \
+             glob.glob("/Library/Extensions/*.kext"):
+        try:
+            with open(p + "/Contents/Info.plist", "rb") as f:
+                i = plistlib.load(f)
+            res[i["CFBundleName"]] = i
+        except (OSError, KeyError, plistlib.InvalidFileException):
+            pass
+    return res
+
+
+def kext_pour(dev, ks):
+    for nom, i in ks.items():
+        for p in i.get("IOKitPersonalities", []):
+            v = p.get("IOPCIVendor", "")[2:]; c = p.get("IOPCIClass", "")[2:]
+            if (v or c) and (not v or v == dev["vendeur"]) and (not c or dev["classe"].startswith(c)):
+                return nom
+    return None
+
+
+CLASSES = {"Graphisme": "03", "Réseau": "02", "Son": "04", "Stockage": "01"}
+
+
+class Fenetre(QDialog):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle(L["titre"]); self.resize(*(lambda _g: (min(900, _g.width() - 16), min(560, _g.height() - 40)))(__import__("PyQt6.QtWidgets", fromlist=["QApplication"]).QApplication.primaryScreen().availableGeometry()))
+        v = QVBoxLayout(self)
+        sp = QSplitter(); v.addWidget(sp, 1)
+        self.cats = QListWidget(); self.cats.setMaximumWidth(220)
+        icones = ["computer", "cpu", "memory", "video-display", "network-wired", "audio-card", "drive-harddisk",
+                  "drive-removable-media-usb", "battery", "temperature-normal", "preferences-system"]
+        for c, ic in zip(L["cats"], icones):
+            self.cats.addItem(QListWidgetItem(QIcon.fromTheme(ic), c))
+        sp.addWidget(self.cats)
+        self.arbre = QTreeWidget(); self.arbre.setHeaderLabels([L["app"], L["pil"], L["etat"]])
+        self.arbre.setColumnWidth(0, 380); sp.addWidget(self.arbre)
+        h = QHBoxLayout()
+        self.bc = QPushButton(L["charger"]); self.bc.clicked.connect(self.charger); h.addWidget(self.bc)
+        self.bd = QPushButton(L["demarrage"]); self.bd.clicked.connect(lambda: self.charger(demarrage=True)); h.addWidget(self.bd)
+        h.addStretch()
+        ba = QPushButton(L["actualiser"]); ba.clicked.connect(self.afficher); h.addWidget(ba)
+        bf = QPushButton(L["fermer"]); bf.clicked.connect(self.close); h.addWidget(bf)
+        v.addLayout(h)
+        self.cats.currentRowChanged.connect(self.afficher)
+        self.cats.setCurrentRow(0)
+
+    def ligne(self, *cols, kext=None):
+        it = QTreeWidgetItem([str(c) for c in cols]); it.setData(0, Qt.ItemDataRole.UserRole, kext)
+        self.arbre.addTopLevelItem(it); return it
+
+    def afficher(self, *_):
+        self.arbre.clear()
+        i = self.cats.currentRow()
+        ks = kexts()
+        mem = int(sh("sysctl", "-n", "hw.physmem") or 0) / 1024 ** 3
+        if i == 0:
+            self.ligne("pouOS", "", sh("uname", "-r").strip())
+            self.ligne(sh("kenv", "-q", "smbios.system.maker").strip() + " " + sh("kenv", "-q", "smbios.system.product").strip(), "", "")
+            self.ligne(sh("sysctl", "-n", "hw.model").strip(), "", f"{sh('sysctl', '-n', 'hw.ncpu').strip()} × CPU")
+            self.ligne(f"RAM {mem:.1f} Go", "", "")
+            self.ligne("Démarrage", "", "UEFI" if sh("sysctl", "-n", "machdep.bootmethod").strip() == "UEFI" else "BIOS")
+            try:
+                import json
+                mg = json.loads(sh("/usr/local/bin/pou-couches", "memgpu") or "{}")
+                self.ligne("Eau", "Vulkan → OpenGL → logiciel", "%s · %d %%" % (mg.get("type", "—"), mg.get("reserve_pct", 0)))
+                self.ligne("Canivete", "FreeBSD · Linux · Windows", "✓" if os.path.exists("/compat/debian/bin/sh") else "—")
+                lg = json.load(open("/usr/local/share/pou/lignee.json"))
+                self.ligne(lg["titre"].get(l, lg["titre"]["en"]), lg["court"].get(l, lg["court"]["en"]), "")
+            except (OSError, ValueError):
+                pass
+        elif i == 1:
+            self.ligne(sh("sysctl", "-n", "hw.model").strip(), "cpufreq", sh("sysctl", "-n", "dev.cpu.0.freq").strip() + " MHz")
+            self.ligne("Cœurs / fils", "", sh("sysctl", "-n", "hw.ncpu").strip())
+        elif i == 2:
+            self.ligne("RAM", "", f"{mem:.1f} Go")
+            for s in sh("swapinfo", "-h").splitlines()[1:]:
+                p = s.split()
+                if len(p) >= 3 and p[0] != "Total":
+                    self.ligne("Swap : " + p[0], "", " / ".join(p[1:3]))
+            try:
+                import json
+                mg = json.loads(sh("/usr/local/bin/pou-couches", "memgpu") or "{}")
+                self.ligne("Mémoire graphique", mg.get("type", "—"),
+                           "VRAM %s Mo · GTT %s Mo · %d %% RAM" % (mg.get("vram_mo", 0), mg.get("gtt_mo", 0), mg.get("reserve_pct", 0)))
+            except ValueError:
+                pass
+        elif 3 <= i <= 6:
+            classe = list(CLASSES.values())[i - 3]
+            for d in pci():
+                if d["classe"].startswith(classe):
+                    k = kext_pour(d, ks)
+                    self.ligne(f"{d['fab']} {d['nom']}".strip(), d["pilote"] or (k or L["aucun"]),
+                               L["actif"] if d["pilote"] else "—", kext=None if d["pilote"] else k)
+            if i == 6:
+                for ligne in sh("camcontrol", "devlist").splitlines():
+                    self.ligne(ligne.split("  at ")[0].strip("<> "), "cam", "")
+                for n in sh("sysctl", "-n", "kern.disks").split():
+                    self.ligne(n, "", "")
+            if i == 5:
+                for ligne in open("/dev/sndstat").read().splitlines() if os.path.exists("/dev/sndstat") else []:
+                    if ligne.startswith("pcm"):
+                        self.ligne(ligne, "sound", L["actif"])
+        elif i == 7:
+            for ligne in sh("usbconfig").splitlines():
+                m = re.match(r"^(ugen\S+):\s+<(.*)>", ligne)
+                if m:
+                    self.ligne(m.group(2), m.group(1), L["actif"] if "ON" in ligne else "")
+        elif i == 8:
+            if sh("sysctl", "-n", "hw.acpi.battery.units").strip() in ("", "0"):
+                self.ligne("—", "", "")
+            else:
+                self.ligne("Charge", "acpi_battery", sh("sysctl", "-n", "hw.acpi.battery.life").strip() + " %")
+                self.ligne("Autonomie", "", sh("sysctl", "-n", "hw.acpi.battery.time").strip() + " min")
+                self.ligne("Secteur", "", "oui" if sh("sysctl", "-n", "hw.acpi.acline").strip() == "1" else "non")
+        elif i == 9:
+            for ligne in sh("sysctl", "-a").splitlines():
+                if re.search(r"(temperature|\.temp):", ligne):
+                    k, val = ligne.split(":", 1); self.ligne(k, "", val.strip())
+        elif i == 10:
+            charges = {x.split()[-1][:-3] for x in sh("kldstat").splitlines()[1:] if x.strip().endswith(".ko")}
+            for nom, inf in sorted(ks.items(), key=lambda x: (x[1].get("POUFamily", ""), x[0])):
+                actif = any(m in charges for m in inf.get("POUModules", []))
+                self.ligne(nom, inf.get("POUVendor", "") + " · " + inf.get("POUGeneration", ""),
+                           L["actif"] if actif else "", kext=None if actif else nom)
+
+    def charger(self, demarrage=False):
+        it = self.arbre.currentItem()
+        k = it.data(0, Qt.ItemDataRole.UserRole) if it else None
+        if not k:
+            return
+        r = subprocess.run(KEXT + (["demarrage", k, "oui"] if demarrage else ["charger", k]))
+        QMessageBox.information(self, L["titre"], L["ok"] if r.returncode == 0 else L["echec"])
+        self.afficher()
+
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    app.setDesktopFileName("pou-materiel")
+    app.setWindowIcon(QIcon("/usr/local/share/pou/pou-logo-couleur.png") if "pou-materiel" == "pou-apropos" else QIcon.fromTheme("pou-materiel", QIcon("/usr/local/share/pou/pou-logo-couleur.png")))
+    Fenetre().exec()

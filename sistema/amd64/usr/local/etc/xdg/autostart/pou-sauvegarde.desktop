@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Sauvegarde automatique
+Name[pt_BR]=Backup automático
+Name[en]=Automatic backup
+Exec=/usr/local/bin/pou-sauvegarde boucle
+NoDisplay=true
+X-KDE-autostart-after=panel
+X-KDE-StartupNotify=false

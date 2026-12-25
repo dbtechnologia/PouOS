@@ -1,0 +1,113 @@
+#!/bin/sh
+# pouOS — « paquet de sauvegarde » (comme le sparsebundle de Time Machine), via doas.
+# Sur un disque qui ne gère ni liens durs ni droits Unix (FAT32, exFAT, certains NTFS…),
+# les sauvegardes vont dans un dossier « *.pousauve » fait de bandes de 256 Mio (fichiers
+# ordinaires, < 4 Gio même pour FAT32), ajoutées au fur et à mesure des besoins. Les bandes sont assemblées (md + gconcat) en un
+# volume UFS : instantanés à liens durs, droits et noms Unix conservés, sur n'importe quel disque.
+#   attacher PAQUET POINT     assemble et monte le paquet (POINT sous /var/run/pou-tm)
+#   detacher PAQUET POINT     démonte et libère
+#   creer PAQUET MIO          crée un paquet d'environ MIO Mio pour l'utilisateur appelant
+#   agrandir PAQUET MIO       ajoute environ MIO Mio (bandes) et agrandit le volume
+set -u
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin
+ACT=${1:-}; P=${2:-}; A3=${3:-}
+QUI=${DOAS_USER:-root}
+erreur() { echo "ERREUR $*"; exit 1; }
+
+# --- vérifications : chemin réel, nom *.pousauve, sur un disque monté hors du système
+[ -n "$P" ] || erreur "paquet manquant"
+case "$P" in *.pousauve|*.pousauve/) ;; *) erreur "nom de paquet invalide" ;; esac
+P=$(realpath "$P" 2>/dev/null || echo "$P"); P=${P%/}
+case "$P" in /media/*|/mnt/*|/run/media/*|/home/*|/usr/home/*|/var/pouhome/*) ;; *) erreur "emplacement refusé" ;; esac
+case "$P" in *..*) erreur "chemin invalide" ;; esac
+NOM=pouTM$(printf '%s' "$P" | sha256 -q 2>/dev/null | cut -c1-10)
+[ "$NOM" != pouTM ] || NOM=pouTM$(printf '%s' "$P" | md5 -q | cut -c1-10)
+ETAT=/var/run/pou-tm; mkdir -p "$ETAT"; chmod 755 "$ETAT"
+
+point_ok() {
+  case "$1" in "$ETAT"/*) ;; *) erreur "point de montage refusé" ;; esac
+  case "$1" in *..*) erreur "point invalide" ;; esac
+}
+bandes() { ls "$P"/bandes 2>/dev/null | grep -E '^[0-9]{5}$' | sort; }
+proprio_ok() {   # le paquet (ou, pour le créer, le dossier qui le contiendra) doit appartenir à l'appelant ou lui être écrivable
+  [ "$QUI" = root ] && return 0
+  c="$P"; [ -e "$c" ] || c=$(dirname "$P")
+  o=$(stat -f %Su "$c" 2>/dev/null)
+  [ "$o" = "$QUI" ] && return 0
+  # FAT/exFAT : tous les fichiers appartiennent à l'utilisateur qui a monté ; accepter si l'appelant peut écrire
+  su -m "$QUI" -c "test -w '$c'" 2>/dev/null || erreur "ce paquet n'appartient pas à $QUI"
+}
+
+assembler() {   # md + gconcat ; écrit /dev/concat/$NOM
+  [ -e /dev/concat/$NOM ] && return 0
+  kldload -n geom_concat 2>/dev/null
+  devs=""
+  for b in $(bandes); do
+    u=$(mdconfig -a -t vnode -f "$P/bandes/$b" -o cache) || { liberer; erreur "bande $b illisible"; }
+    devs="$devs $u"; echo "$u" >> "$ETAT/$NOM.md"
+  done
+  [ -n "$devs" ] || erreur "paquet vide"
+  # shellcheck disable=SC2086
+  gconcat create "$NOM" $devs || { liberer; erreur "assemblage impossible"; }
+}
+liberer() {
+  gconcat destroy "$NOM" 2>/dev/null || gconcat stop "$NOM" 2>/dev/null
+  if [ -f "$ETAT/$NOM.md" ]; then
+    while read -r u; do mdconfig -d -u "$u" 2>/dev/null; done < "$ETAT/$NOM.md"
+    rm -f "$ETAT/$NOM.md"
+  fi
+}
+monte_ou() { mount -p | awk -v d="/dev/concat/$NOM" '$1==d{print $2}'; }
+
+case "$ACT" in
+creer)
+  proprio_ok
+  G=${A3:-1024}; case "$G" in *[!0-9]*|'') erreur "taille invalide" ;; esac
+  G=$(( (G + 255) / 256 )); [ "$G" -ge 2 ] || G=2
+  [ -d "$P/bandes" ] && [ -n "$(bandes)" ] && erreur "existe déjà"
+  mkdir -p "$P/bandes" || erreur "création impossible"
+  i=0
+  while [ $i -lt "$G" ]; do
+    f=$(printf '%s/bandes/%05d' "$P" $i)
+    truncate -s 256M "$f" || { rm -rf "$P"; erreur "écriture impossible (disque plein ?)"; }
+    i=$((i + 1))
+  done
+  assembler
+  newfs -U -L "$NOM" /dev/concat/$NOM >/dev/null 2>&1 || newfs -U /dev/concat/$NOM >/dev/null 2>&1 || { liberer; rm -rf "$P"; erreur "formatage impossible"; }
+  m="$ETAT/creation.$$"; mkdir -p "$m"
+  mount /dev/concat/$NOM "$m" && chown "$QUI" "$m" && chmod 700 "$m"; umount "$m"; rmdir "$m"
+  liberer
+  printf 'pouOS sauvegarde v1\nbande=256M\n' > "$P/Info.txt"
+  echo "ok" ;;
+attacher)
+  proprio_ok; point_ok "$A3"
+  m=$(monte_ou); [ -n "$m" ] && { echo "ok $m"; exit 0; }
+  assembler
+  fsck_ffs -p /dev/concat/$NOM >/dev/null 2>&1 || fsck_ffs -y /dev/concat/$NOM >/dev/null 2>&1
+  mkdir -p "$A3"
+  mount -o noatime /dev/concat/$NOM "$A3" || { liberer; erreur "montage impossible"; }
+  echo "ok $A3" ;;
+detacher)
+  m=$(monte_ou)
+  [ -n "$m" ] && { umount "$m" 2>/dev/null || { echo "occupé"; exit 0; }; rmdir "$m" 2>/dev/null; }
+  liberer; echo "ok" ;;
+agrandir)
+  proprio_ok
+  G=${A3:-1024}; case "$G" in *[!0-9]*|'') erreur "taille invalide" ;; esac
+  G=$(( (G + 255) / 256 )); [ "$G" -ge 1 ] || G=1
+  m=$(monte_ou); [ -n "$m" ] && { umount "$m" || erreur "volume occupé"; }
+  liberer
+  n=$(bandes | wc -l | tr -d ' '); i=0
+  while [ $i -lt "$G" ]; do
+    f=$(printf '%s/bandes/%05d' "$P" $((n + i)))
+    truncate -s 256M "$f" || { rm -f "$f"; break; }
+    i=$((i + 1))
+  done
+  assembler
+  fsck_ffs -p /dev/concat/$NOM >/dev/null 2>&1
+  growfs -y /dev/concat/$NOM >/dev/null 2>&1 || { liberer; erreur "agrandissement impossible"; }
+  liberer
+  [ -n "$m" ] && { "$0" attacher "$P" "$m" >/dev/null; }
+  echo "ok +$((i * 256))M" ;;
+*) echo "usage : pou-sauvegarde-aide attacher|detacher|creer|agrandir PAQUET [POINT|GIO]"; exit 2 ;;
+esac

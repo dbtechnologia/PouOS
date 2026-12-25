@@ -1,0 +1,83 @@
+#!/bin/sh
+#
+# pou-firewall — niveaux du pare-feu et services autorisés.
+#
+#   pou-firewall niveau normal|strict|furtif
+#   pou-firewall autoriser partage|imprimantes|ssh
+#   pou-firewall retirer   partage|imprimantes|ssh
+#   pou-firewall etat
+#   pou-firewall restaurer          (au démarrage)
+#
+set -eu
+
+ETAT_DIR=/var/db/pou
+CONF=/usr/local/etc/pou/pare-feu.conf
+NIVEAU=normal
+SERVICES=""
+# shellcheck disable=SC1090
+[ -r "$CONF" ] && . "$CONF"
+
+sauver() {
+  mkdir -p "$(dirname "$CONF")"
+  printf 'NIVEAU=%s\nSERVICES="%s"\n' "$NIVEAU" "$(echo "$SERVICES" | xargs)" > "$CONF"
+}
+
+regles_niveau() {
+  case "$1" in
+    normal)
+      echo 'pass in inet proto icmp icmp-type { echoreq, unreach } keep state'
+      echo 'pass in proto udp to port 5353 keep state   # mDNS : imprimantes, partages'
+      ;;
+    strict)
+      echo 'pass in inet proto icmp icmp-type unreach keep state'
+      ;;
+    furtif)
+      : # aucune entrée, pas même le ping
+      ;;
+    *) echo "niveau inconnu : $1" >&2; exit 1 ;;
+  esac
+}
+
+# Limite anti force brute commune aux services TCP
+LIMITE='(max-src-conn 20, max-src-conn-rate 10/30, overload <pou_bloques> flush global)'
+
+regles_service() {
+  case "$1" in
+    partage)     echo "pass in proto tcp to port { 139, 445 } keep state $LIMITE"
+                 echo 'pass in proto udp to port { 137, 138 } keep state' ;;
+    imprimantes) echo "pass in proto tcp to port 631 keep state $LIMITE" ;;
+    ssh)         echo "pass in proto tcp to port 22 keep state $LIMITE" ;;
+    *) echo "service inconnu : $1" >&2; exit 1 ;;
+  esac
+}
+
+appliquer() {
+  regles_niveau "$NIVEAU" | pfctl -a pou/niveau -f -
+  if [ "$NIVEAU" = furtif ]; then
+    pfctl -a pou/services -F rules >/dev/null 2>&1 || true
+  else
+    for s in $SERVICES; do regles_service "$s"; done | pfctl -a pou/services -f -
+  fi
+}
+
+case "${1:-etat}" in
+  niveau)
+    NIVEAU="${2:?niveau manquant}"; regles_niveau "$NIVEAU" >/dev/null
+    sauver; appliquer ;;
+  autoriser)
+    s="${2:?service manquant}"; regles_service "$s" >/dev/null
+    case " $SERVICES " in *" $s "*) ;; *) SERVICES="$SERVICES $s" ;; esac
+    sauver; appliquer ;;
+  retirer)
+    s="${2:?service manquant}"
+    SERVICES="$(echo " $SERVICES " | sed "s/ $s / /g")"
+    sauver; appliquer ;;
+  restaurer)
+    mkdir -p "$ETAT_DIR"; appliquer ;;
+  etat)
+    echo "Niveau : $NIVEAU"
+    echo "Services autorisés : ${SERVICES:-aucun}"
+    echo "Adresses bloquées : $(pfctl -t pou_bloques -T show 2>/dev/null | wc -l | xargs)" ;;
+  *)
+    sed -n '3,10p' "$0"; exit 1 ;;
+esac

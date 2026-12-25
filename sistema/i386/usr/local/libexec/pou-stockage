@@ -1,0 +1,62 @@
+#!/bin/sh
+# pouOS — détection du type de stockage, pour que chaque fonction s'adapte au support réel :
+#   pou-stockage DISQUE      ->  « TYPE TRIM TOURS »
+#     TYPE  = nvme | ssd | hdd | usb | sd | optique | virtuel | inconnu
+#     TRIM  = oui | non      (le disque annonce TRIM/UNMAP : sinon on ne l'active pas)
+#     TOURS = vitesse de rotation annoncée (0 = inconnue, 1 = sans pièce mobile)
+#   pou-stockage tous        ->  une ligne « DISQUE TYPE TRIM TOURS » par disque
+#   pou-stockage racine      ->  disque qui porte le système (clé USB du Live, disque installé)
+# Utilisé par pou-detect (profil matériel), pou-persistance et pou-install (TRIM seulement si le disque le gère,
+# autotrim ZFS), le Flacon (rythme d'écriture) et le Gouverneur (lecture anticipée selon le support).
+classer() {
+	d="${1#/dev/}"
+	v="$(diskinfo -v "/dev/$d" 2>/dev/null)"
+	trim=non
+	echo "$v" | grep -qiE '^[[:space:]]*yes[[:space:]]+# TRIM' && trim=oui
+	tours="$(echo "$v" | awk '/# Rotation rate/ { print $1; exit }')"
+	case "$tours" in ''|*[!0-9]*) tours=0 ;; esac
+	case "$d" in
+	nvd*|nda*) type=nvme ;;
+	mmcsd*|sdda*) type=sd ;;
+	cd*) type=optique ;;
+	vtbd*|xbd*) type=virtuel ;;
+	da*|ada*|ad*)
+		usb="$(camcontrol devlist -v 2>/dev/null | awk -v d="$d" '/^scbus/ { u = ($0 ~ /umass/) } $0 ~ "[(,]" d "[,)]" { print (u ? "oui" : "non"); exit }')"
+		if [ "$usb" = oui ]; then type=usb
+		elif [ "$tours" = 1 ]; then type=ssd
+		elif [ "$tours" -gt 1 ]; then type=hdd
+		elif [ "$trim" = oui ]; then type=ssd
+		else
+			# vitesse non annoncée et pas de TRIM : disque virtuel (QEMU, VirtualBox…) ou disque dur
+			case "$(camcontrol identify "$d" 2>/dev/null | awk -F: '/device model/ { print $2; exit }')" in
+			*QEMU*|*VBOX*|*VMware*|*Virtual*) type=virtuel ;;
+			*) type=hdd ;;
+			esac
+		fi ;;
+	*) type=inconnu ;;
+	esac
+	echo "$type $trim $tours"
+}
+disque_de() {
+	# périphérique, étiquette (gpt/, iso9660/, diskid/, label/) ou pool ZFS -> disque physique
+	x="${1#/dev/}"
+	case "$x" in
+	*/*)
+		if [ -e "/dev/$x" ]; then
+			c="$(glabel status -s 2>/dev/null | awk -v n="$x" '$1 == n { print $3; exit }')"
+			[ -n "$c" ] && x="$c"
+		else                                           # pool ZFS (pouOS/ROOT/default)
+			pool="${x%%/*}"
+			x="$(zpool list -vHP "$pool" 2>/dev/null | awk '$1 ~ /^\/dev\// { sub("/dev/", "", $1); print $1; exit }')"
+			c="$(glabel status -s 2>/dev/null | awk -v n="$x" '$1 == n { print $3; exit }')"
+			[ -n "$c" ] && x="$c"
+		fi ;;
+	esac
+	echo "$x" | sed -E 's/(p[0-9]+|s[0-9]+[a-h]?)$//'
+}
+case "${1:-}" in
+racine) disque_de "$(mount -p | awk '$2 == "/" { print $1; exit }')" ;;
+tous) for d in $(sysctl -n kern.disks); do echo "$d $(classer "$d")"; done ;;
+'') echo "usage : pou-stockage DISQUE | tous" >&2; exit 2 ;;
+*) classer "$1" ;;
+esac

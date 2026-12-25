@@ -1,0 +1,12 @@
+{
+ "KPlugin": {
+  "Id": "pouOS-Foret-Verre",
+  "Name": "Forêt Verre",
+  "Authors": [
+   {
+    "Name": "Projet pouOS"
+   }
+  ],
+  "License": "CC0-1.0"
+ }
+}

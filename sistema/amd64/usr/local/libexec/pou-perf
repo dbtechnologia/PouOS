@@ -1,0 +1,24 @@
+#!/bin/sh
+# pouOS — performance : « demarrage » (pleine puissance) ou « dynamique » (profil
+# adapté : secteur/batterie, charge). Appelé via doas par la session, et par
+# rc.d/pou_perf en secours 4 minutes après le démarrage.
+case "$1" in
+dynamique)
+  # Le gouverneur (pou-gouverneur) décide ; la session signale seulement que le bureau est prêt.
+  touch /var/run/pou-session-prete
+  pgrep -f 'pou-gouverneur demon' >/dev/null 2>&1 && exit 0
+  [ -f /var/run/pou-perf-dynamique ] && exit 0
+  flags="$(cat /var/db/pou/powerd-dynamique 2>/dev/null)"
+  [ -n "$flags" ] || flags="-a hiadaptive -b adaptive"
+  if service powerd enabled 2>/dev/null; then
+    sysrc -f /etc/rc.conf.d/powerd powerd_flags="$flags" >/dev/null
+    service powerd restart >/dev/null 2>&1
+  fi
+  touch /var/run/pou-perf-dynamique
+  logger -t pouOS "performance dynamique : $flags" ;;
+demarrage)
+  rm -f /var/run/pou-perf-dynamique
+  sysrc -f /etc/rc.conf.d/powerd powerd_flags="-a maximum -b maximum -n maximum" >/dev/null
+  service powerd restart >/dev/null 2>&1 ;;
+*) exit 2 ;;
+esac

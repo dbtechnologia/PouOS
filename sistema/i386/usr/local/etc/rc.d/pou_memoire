@@ -1,0 +1,94 @@
+#!/bin/sh
+# PROVIDE: pou_memoire
+# REQUIRE: FILESYSTEMS pou_persist
+# BEFORE: LOGIN
+# KEYWORD: nojail
+#
+# pouOS — le Flacon : réserve d'échange sur le stockage (système installé, ou Live avec stockage persistant).
+# Réserve d'échange = 20 % de l'espace libre, MESURÉ au démarrage avant toute écriture (installé : de 2 à 64 Go ; Live : 2 Go au plus ;
+# petit support : jamais plus de 20 % de ce qui est libre), en plus de la
+# partition d'échange. Elle évite les blocages quand la RAM est pleine ; elle
+# n'accélère pas la machine (un disque est bien plus lent que la RAM).
+# ZFS : volume zroot/pou-memoire (compression rapide) ; UFS : fichier /var/pou-memoire.
+. /etc/rc.subr
+name=pou_memoire
+rcvar=pou_memoire_enable
+: ${pou_memoire_enable:=YES}
+start_cmd=pou_memoire_start
+stop_cmd=":"
+
+pou_memoire_start() {
+  racine=/
+  if [ -f /etc/diskless ]; then
+    [ -f /var/run/pou-persistant ] || return 0      # Live sans stockage persistant : pas de Flacon
+    racine=/persist
+  fi
+  # 1) MESURE, avant toute écriture. Le fichier du Flacon déjà présent compte comme libre, sinon la taille voulue changerait à
+  #    chaque démarrage (le fichier occupe lui-même de la place) et il serait réécrit en entier à chaque fois.
+  f=/var/pou-memoire
+  [ "$racine" = /persist ] && f=/persist/pou-memoire
+  actuel_mo=0; [ -f $f ] && actuel_mo=$(( $(stat -f %z $f) / 1048576 ))
+  libre_mo=$(( $(df -k $racine | awk 'NR==2 {print $4}') / 1024 + actuel_mo ))
+  # 2) TAILLE : 20 % du libre, en Mo, multiple de 16 (tranches d'écriture)
+  voulu=$(( libre_mo / 5 ))
+  if [ "$racine" = /persist ]; then
+    [ $voulu -gt 2048 ] && voulu=2048                # Live : 2 Go au plus (clé USB : écritures limitées)
+  else
+    [ $libre_mo -ge 10240 ] && [ $voulu -lt 2048 ] && voulu=2048
+    [ $voulu -gt 65536 ] && voulu=65536
+  fi
+  voulu=$(( voulu / 16 * 16 ))
+  if [ $voulu -lt 256 ]; then
+    logger -t pouOS "mémoire complémentaire : espace libre insuffisant (${libre_mo} Mo), non créée"
+    return 0
+  fi
+  if [ "$racine" = / ] && [ "$(df -T / | awk 'NR==2 {print $2}')" = zfs ]; then
+    pool=$(df / | awk 'NR==2 {split($1,a,"/"); print a[1]}')
+    vol=$pool/pou-memoire
+    if ! zfs list "$vol" >/dev/null 2>&1; then
+      zfs create -V ${voulu}M -o compression=lz4 -o sync=disabled -o primarycache=metadata \
+        -o secondarycache=none -o logbias=throughput -o com.sun:auto-snapshot=false "$vol" || return 0
+    fi
+    swapon /dev/zvol/$vol 2>/dev/null
+  else
+    # On ne réécrit le fichier que si l'écart est net (plus de 25 % et au moins 128 Mo) : une petite variation de l'espace
+    # libre ne doit pas provoquer plusieurs Go d'écritures au démarrage.
+    refaire=0
+    if [ ! -f $f ]; then refaire=1
+    else
+      ecart=$(( voulu - actuel_mo )); [ $ecart -lt 0 ] && ecart=$(( -ecart ))
+      [ $ecart -ge 128 ] && [ $(( ecart * 4 )) -gt $voulu ] && refaire=1
+    fi
+    # Création longue (plusieurs Go) : en arrière-plan, après que le bureau est prêt, par tranches de 16 Mo avec une pause,
+    # pour ne jamais saturer le disque ou la clé qui sert aussi à charger le bureau.
+    (
+      if [ $refaire = 1 ]; then
+        # Intégré au Gouverneur : la création attend la fin de la phase « pleine puissance » du démarrage (le bureau est
+        # chargé, la machine au calme), pour ne jamais concurrencer le chargement du bureau ni les applications.
+        i=0; while [ ! -f /var/run/pou-session-prete ] && [ $i -lt 600 ]; do sleep 5; i=$((i + 5)); done
+        i=0; while ! grep -q '"phase": "dynamique"' /var/run/pou-gouverneur.json 2>/dev/null && [ $i -lt 600 ]; do sleep 5; i=$((i + 5)); done
+        sleep 20
+        rm -f $f $f.tmp
+        # Rythme d'écriture selon le support détecté (pou-detect / pou-stockage) : SSD et NVMe écrivent vite sans gêner
+        # le reste ; un disque dur par tranches moyennes ; une clé USB ou une carte SD lentement, avec des pauses.
+        tranche=16; pause=1
+        case "$(. /var/db/pou/profil 2>/dev/null; echo "${RACINE_TYPE:-inconnu}")" in
+          nvme|ssd) tranche=64; pause=0 ;;
+          hdd)      tranche=32; pause=0.5 ;;
+        esac
+        i=0
+        : > $f.tmp || exit 0
+        while [ $i -lt $voulu ]; do
+          n=$tranche; [ $(( voulu - i )) -lt $n ] && n=$(( voulu - i ))
+          nice -n 20 dd if=/dev/zero of=$f.tmp bs=1m count=$n seek=$i conv=notrunc status=none || { rm -f $f.tmp; exit 0; }
+          i=$(( i + n )); sleep $pause
+        done
+        chmod 0600 $f.tmp && mv $f.tmp $f || { rm -f $f.tmp; exit 0; }
+      fi
+      md=$(mdconfig -a -t vnode -f $f 2>/dev/null) && swapon /dev/$md 2>/dev/null
+    ) >/dev/null 2>&1 &
+  fi
+  logger -t pouOS "mémoire complémentaire : ${voulu} Mo (20 % de ${libre_mo} Mo libres)"
+}
+load_rc_config $name
+run_rc_command "$1"

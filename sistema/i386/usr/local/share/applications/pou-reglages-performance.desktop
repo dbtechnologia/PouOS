@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Exec=pou-reglages performance
+Icon=speedometer
+Terminal=false
+Categories=Settings;
+StartupWMClass=pou-reglages
+Name=Performance
+Name[fr]=Performance
+Name[pt_BR]=Desempenho
+Name[pt]=Desempenho
+Keywords=performance;cpu;usb;memoire;memory;desempenho;

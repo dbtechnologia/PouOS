@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Clavier virtuel
+Name[pt_BR]=Teclado virtual
+Name[pt]=Teclado virtual
+Name[es]=Teclado virtual
+Name[it]=Tastiera virtuale
+Name[de]=Bildschirmtastatur
+Name[pl]=Klawiatura ekranowa
+Name[ja]=仮想キーボード
+Name[en]=Virtual Keyboard
+Exec=onboard
+Icon=input-keyboard
+Categories=Utility;Accessibility;

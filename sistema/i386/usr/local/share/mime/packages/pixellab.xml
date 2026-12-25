@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-pixellab-project">
+    <comment>PixelLab project</comment>
+    <comment xml:lang="pt_BR">Projeto do PixelLab</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.plab"/>
+    <icon name="pixellab"/>
+  </mime-type>
+  <mime-type type="application/x-pixellab-board">
+    <comment>PixelLab board</comment>
+    <comment xml:lang="pt_BR">Quadro do PixelLab</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.plboard"/>
+    <icon name="pixellab"/>
+  </mime-type>
+</mime-info>

@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Exec=/usr/local/bin/pou-webapp chatgpt
+Icon=/usr/local/share/pou/icones/pou-webapp-chatgpt.svg
+Terminal=false
+StartupWMClass=ChatGPT
+Categories=Utility;Office;Education;
+Keywords=chatgpt;ia;ai;chat;
+Name=ChatGPT
+Comment=Assistant ChatGPT d'OpenAI dans sa propre fenêtre (en ligne)
+Comment[pt_BR]=Assistente ChatGPT da OpenAI em janela própria (on-line)
+Comment[pt]=Assistente ChatGPT da OpenAI em janela própria (online)
+Comment[es]=Asistente ChatGPT de OpenAI en su propia ventana (en línea)
+Comment[it]=Assistente ChatGPT di OpenAI nella propria finestra (online)
+Comment[de]=ChatGPT-Assistent von OpenAI im eigenen Fenster (online)
+Comment[pl]=Asystent ChatGPT od OpenAI we własnym oknie (online)
+Comment[ja]=OpenAIのChatGPTを専用ウィンドウで(オンライン)
+Comment[en]=OpenAI's ChatGPT assistant in its own window (online)

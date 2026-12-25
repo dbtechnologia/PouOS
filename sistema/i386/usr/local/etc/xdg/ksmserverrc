@@ -1,0 +1,4 @@
+[General]
+loginMode=restorePreviousLogout
+confirmLogout=false
+excludeApps=pouos-assistant,pou-reseau,pou-mise-a-jour,pou-boutique

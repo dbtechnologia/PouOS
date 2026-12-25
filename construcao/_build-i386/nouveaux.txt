@@ -1,0 +1,5 @@
+openh264
+libheif
+libid3tag
+imlib2
+scrot

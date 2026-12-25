@@ -1,0 +1,9 @@
+#!/bin/sh
+# pouOS — actions d'alimentation en secours (via doas, sans mot de passe).
+case "$1" in
+veille)     acpiconf -s 3 ;;
+hiberner)   /usr/local/lib/ConsoleKit/scripts/ck-system-hibernate ;;
+redemarrer) shutdown -r now ;;
+eteindre)   shutdown -p now ;;
+*) exit 2 ;;
+esac

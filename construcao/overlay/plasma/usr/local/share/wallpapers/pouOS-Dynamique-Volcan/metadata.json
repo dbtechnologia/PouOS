@@ -1,0 +1,13 @@
+{
+ "KPlugin": {
+  "Id": "pouOS-Dynamique-Volcan",
+  "Name": "Volcan (dynamique)",
+  "Authors": [
+   {
+    "Name": "Projet pouOS"
+   }
+  ],
+  "License": "CC0-1.0"
+ },
+ "X-pouOS-Dynamique": "Volcan"
+}

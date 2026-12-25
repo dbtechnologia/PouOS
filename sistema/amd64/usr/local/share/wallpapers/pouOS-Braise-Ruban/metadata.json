@@ -1,0 +1,12 @@
+{
+ "KPlugin": {
+  "Id": "pouOS-Braise-Ruban",
+  "Name": "Braise Ruban",
+  "Authors": [
+   {
+    "Name": "Projet pouOS"
+   }
+  ],
+  "License": "CC0-1.0"
+ }
+}

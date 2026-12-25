@@ -1,0 +1,39 @@
+#!/bin/sh
+# Boucle du démon de branchement à chaud (voir rc.d/pou_hotplug).
+# Matériel (Wi-Fi, Bluetooth, son, partage USB) : dès qu'un périphérique apparaît ou disparaît, et en contrôle régulier
+#   (toutes les 10 s pendant la première minute, puis toutes les 30 s).
+# Antenne Wi-Fi : réglage dynamique selon le signal réel (pou-antenne), toutes les 5 s quand une carte Wi-Fi existe.
+# Multi-liens (Wi-Fi + Ethernet + USB + Bluetooth ensemble, bascule si un lien tombe) : toutes les 5 s dès que deux liens
+#   ou plus sont actifs ; sinon à chaque changement de lien et toutes les 30 s.
+#
+# Performance : avant, deux programmes Python étaient lancés toutes les 5 s, en permanence, même sans aucun changement ;
+# sur un vieux PC 32 bits cela prenait une part visible du processeur. L'empreinte ci-dessous ne lance aucun programme
+# lourd (motifs du shell + « ifconfig -l ») et les fonctions restent les mêmes.
+n=0
+avant=""
+liens_avant=""
+dernier_auto=-999
+dernier_multi=-999
+while :; do
+	t=$((n * 5))
+	# empreinte du matériel : interfaces réseau, périphériques USB, cartes son, disques
+	ifs="$(ifconfig -l 2>/dev/null)"
+	emp="$ifs|$(echo /dev/ugen* /dev/dsp* /dev/da* /dev/mmcsd*)"
+	if [ "$emp" != "$avant" ] || { [ "$t" -lt 60 ] && [ $((t - dernier_auto)) -ge 10 ]; } || [ $((t - dernier_auto)) -ge 30 ]; then
+		/usr/local/libexec/pou-reseau-aide auto >/dev/null 2>&1
+		avant="$emp"; dernier_auto=$t
+	fi
+	# liens Internet actifs (adresse IPv4, interface montée), boucle locale exclue
+	liens="$(ifconfig -l -u inet 2>/dev/null)"
+	nb=0
+	for i in $liens; do case "$i" in lo*) ;; *) nb=$((nb + 1)) ;; esac; done
+	if [ "$nb" -ge 2 ] || [ "$liens" != "$liens_avant" ] || [ $((t - dernier_multi)) -ge 30 ]; then
+		/usr/local/libexec/pou-multilien >/dev/null 2>&1
+		liens_avant="$liens"; dernier_multi=$t
+	fi
+	case " $ifs " in
+	*" wlan"*) /usr/local/libexec/pou-antenne >/dev/null 2>&1 ;;
+	esac
+	n=$((n + 1))
+	sleep 5
+done

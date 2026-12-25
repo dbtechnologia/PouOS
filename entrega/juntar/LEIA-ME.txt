@@ -1,0 +1,42 @@
+pouOS 0.1 — COMO JUNTAR AS PARTES
+
+0. Apague as partes antigas que você já tinha baixado (a ISO mudou).
+1. Baixe TODAS as 11 partes (pouos-0.1-amd64.part00.tar.xz a part10.tar.xz)
+   para a mesma pasta, por exemplo Downloads.
+2. Descompacte este pacote (juntar-pouos.zip) na mesma pasta.
+3. Rode o script:
+   - Mac: dois cliques em Juntar-pouOS.command.
+     Se o Mac bloquear: botão direito > Abrir > Abrir.
+     Ou, no Terminal:  sh ~/Downloads/Juntar-pouOS.command
+   - Windows: dois cliques em Juntar-pouOS.bat.
+   - Linux: sh Juntar-pouOS.command
+
+O script confere se não falta nenhuma parte, descompacta, junta e
+verifica a integridade. O resultado é pouos-0.1-amd64.iso (7,4 GB).
+Espaço livre necessário durante a junção: cerca de 10 GB.
+
+Gravar no pendrive (16 GB ou mais): balenaEtcher, ou no Mac:
+   diskutil list                      (descubra o disco, ex.: disk2)
+   diskutil unmountDisk /dev/disk2
+   sudo dd if=pouos-0.1-amd64.iso of=/dev/rdisk2 bs=4m
+   (Confira o número do disco: o dd apaga tudo nele.)
+
+MENU DE BOOT DO pouOS
+ PCs UEFI (a maioria dos PCs desde 2012): menu gráfico com ícones.
+   Mouse ou setas + Enter. Começa sozinho em 5 segundos.
+   Piolho            iniciar o pouOS Live
+   Seta para baixo   instalar o pouOS
+   Monitor verde     vídeo seguro (use se a tela ficar preta)
+   Terminal          modo texto / diagnóstico
+   Seta laranja      limpar caches e temporários
+   Globo             trocar o idioma: o menu inteiro muda na hora
+                     (Tab no globo mostra a lista de idiomas)
+   Engrenagem        menu de texto avançado
+   Embaixo: desligar, reiniciar, configurações da placa-mãe.
+   O mouse depende da placa-mãe; se não aparecer, use o teclado.
+ PCs antigos só BIOS: menu de texto, só teclado; a opção "Idioma"
+   também traduz o menu.
+
+A primeira abertura pelo pendrive pode levar alguns minutos com a tela
+preta e só o cursor: é o sistema carregando. Se passar de 5 minutos,
+reinicie e escolha "Vídeo seguro".

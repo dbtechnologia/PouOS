@@ -1,0 +1,19 @@
+Source: pixellab
+Section: graphics
+Priority: optional
+Maintainer: PixelLab <pixellab@example.org>
+Build-Depends: debhelper-compat (= 12)
+Standards-Version: 4.6.2
+Homepage: https://github.com/pixellab/pixellab
+Rules-Requires-Root: no
+
+Package: pixellab
+Architecture: all
+Depends: ${misc:Depends}, python3 (>= 3.6), python3-pyqt5, python3-numpy, python3-pil
+Recommends: python3-opencv, python3-pyqt5.qtsvg, poppler-utils, desktop-file-utils, shared-mime-info
+Suggests: libnotify-bin, libheif-examples, dcraw, pixellab-ia
+Description: editor de imagens, revelador de fotos, quadro infinito e criador de imagens
+ PixelLab reúne em um só aplicativo edição em camadas, revelação de fotos não
+ destrutiva com looks e edição em lote, um quadro infinito para organizar
+ ideias e a criação de imagens a partir de texto. As ferramentas inteligentes
+ rodam localmente, sem internet.

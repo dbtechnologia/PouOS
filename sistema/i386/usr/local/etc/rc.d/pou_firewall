@@ -1,0 +1,15 @@
+#!/bin/sh
+#
+# PROVIDE: pou_firewall
+# REQUIRE: pf
+# KEYWORD: nojail
+
+. /etc/rc.subr
+
+name="pou_firewall"
+rcvar="pf_enable"
+start_cmd="/usr/local/sbin/pou-firewall restaurer"
+stop_cmd=":"
+
+load_rc_config $name
+run_rc_command "$1"

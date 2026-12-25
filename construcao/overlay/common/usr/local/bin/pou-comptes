@@ -1,0 +1,295 @@
+#!/usr/local/bin/python3.12
+# pouOS — comptes Internet intégrés (Ajustes do Sistema › Contas).
+# Un compte ajouté ici apparaît automatiquement, pour l'utilisateur connecté, dans le Courrier, l'Agenda et les
+# Contacts (Evolution, via evolution-data-server) ; son mot de passe ou son jeton va UNIQUEMENT dans le trousseau
+# (KWallet en 64 bits, GNOME Keyring en 32 bits — service « Secret Service »), visible dans l'app Mots de passe.
+# Supprimer le compte le retire de ces apps et efface ses secrets du trousseau. Aucun secret dans un fichier texte.
+#   pou-comptes liste                                  JSON des comptes
+#   pou-comptes ajouter FOURNISSEUR ADRESSE [NOM]      (mot de passe d'application lu sur l'entrée standard si requis)
+#       FOURNISSEUR : google | microsoft | yahoo | icloud | fastmail | autre
+#       autre : variables POU_IMAP=hôte[:port] POU_SMTP=hôte[:port] [POU_CALDAV=url] [POU_CARDDAV=url]
+#   pou-comptes supprimer UID
+import json, os, re, subprocess, sys, uuid, time
+
+SOURCES = os.path.expanduser("~/.config/evolution/sources")
+BUS = "org.gnome.evolution.dataserver.Sources5"
+CHEMIN = "/org/gnome/evolution/dataserver/SourceManager"
+
+# (collection, méthode d'authentification, imap, smtp(hôte, port, sécurité), caldav, carddav, mot de passe requis)
+FOURNISSEURS = {
+    "google":    ("google", "Google", ("imap.gmail.com", 993), ("smtp.gmail.com", 465, "ssl-on-alternate-port"), "", "", False),
+    "microsoft": ("outlook", "Outlook", ("outlook.office365.com", 993), ("smtp-mail.outlook.com", 587, "starttls-on-standard-port"), "", "", False),
+    "yahoo":     ("yahoo", "Yahoo", ("imap.mail.yahoo.com", 993), ("smtp.mail.yahoo.com", 465, "ssl-on-alternate-port"), "", "", False),
+    "icloud":    ("webdav", "PLAIN", ("imap.mail.me.com", 993), ("smtp.mail.me.com", 587, "starttls-on-standard-port"),
+                  "https://caldav.icloud.com/", "https://contacts.icloud.com/", True),
+    "fastmail":  ("webdav", "PLAIN", ("imap.fastmail.com", 993), ("smtp.fastmail.com", 465, "ssl-on-alternate-port"),
+                  "https://caldav.fastmail.com/", "https://carddav.fastmail.com/", True),
+}
+
+
+def gdbus(*args, timeout=60):
+    try:
+        r = subprocess.run(["gdbus", "call", "--session", "--dest", BUS, "--timeout", str(timeout)] + list(args),
+                           capture_output=True, text=True, timeout=timeout + 10)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, str(e)
+    return r.returncode == 0, r.stdout + r.stderr
+
+
+def gv(s):   # chaîne au format texte GVariant
+    return "'" + s.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n") + "'"
+
+
+def lire_sources():
+    r = {}
+    if not os.path.isdir(SOURCES):
+        return r
+    for n in os.listdir(SOURCES):
+        if not n.endswith(".source"):
+            continue
+        try:
+            txt = open(os.path.join(SOURCES, n), encoding="utf-8").read()
+        except OSError:
+            continue
+        g, d = None, {}
+        for l in txt.splitlines():
+            l = l.strip()
+            if l.startswith("[") and l.endswith("]"):
+                g = l[1:-1]; d.setdefault(g, {})
+            elif "=" in l and g:
+                k, v = l.split("=", 1); d[g][k] = v
+        r[n[:-7]] = d
+    return r
+
+
+def liste():
+    s = lire_sources(); out = []
+    for uid, d in s.items():
+        c = d.get("Collection")
+        if c is None or d.get("Data Source", {}).get("Parent", ""):
+            continue
+        a = d.get("Authentication", {})
+        enfants = [u for u, e in s.items() if e.get("Data Source", {}).get("Parent") == uid]
+        out.append({"uid": uid, "nom": d.get("Data Source", {}).get("DisplayName", uid),
+                    "adresse": c.get("Identity") or a.get("User", ""), "type": c.get("BackendName", ""),
+                    "courrier": c.get("MailEnabled", "true") == "true", "agenda": c.get("CalendarEnabled", "true") == "true",
+                    "contacts": c.get("ContactsEnabled", "true") == "true", "elements": len(enfants)})
+    out.sort(key=lambda x: x["nom"].lower())
+    print(json.dumps(out, ensure_ascii=False))
+
+
+def trousseau(uid, nom, secret):
+    try:
+        r = subprocess.run(["secret-tool", "store", "--label", "Evolution Data Source « %s »" % nom,
+                        "e-source-uid", uid, "eds-origin", "evolution-data-server"],
+                           input=secret, text=True, capture_output=True, timeout=900)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        sys.exit("ERREUR trousseau indisponible : %s" % e)
+    if r.returncode != 0:
+        sys.exit("ERREUR trousseau indisponible : " + (r.stderr.strip() or "secret-tool"))
+
+
+def effacer_secret(uid):
+    try:
+        subprocess.run(["secret-tool", "clear", "e-source-uid", uid], capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
+def relancer_registre():
+    try:
+        subprocess.run(["pkill", "-u", str(os.getuid()), "-f", "evolution-source-registry"], capture_output=True)
+    except OSError:
+        pass
+
+
+def hote_port(v, defaut):
+    if ":" in v:
+        h, p = v.rsplit(":", 1)
+        return h, int(p)
+    return v, defaut
+
+
+def ajouter(fournisseur, adresse, nom):
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", adresse):
+        sys.exit("ERREUR adresse invalide")
+    if fournisseur == "autre":
+        ih, ip = hote_port(os.environ.get("POU_IMAP", ""), 993)
+        sh_, sp = hote_port(os.environ.get("POU_SMTP", ""), 587)
+        if not ih or not sh_:
+            sys.exit("ERREUR serveurs IMAP/SMTP requis")
+        conf = ("webdav", "PLAIN", (ih, ip), (sh_, sp, "starttls-on-standard-port" if sp == 587 else "ssl-on-alternate-port"),
+                os.environ.get("POU_CALDAV", ""), os.environ.get("POU_CARDDAV", ""), True)
+    elif fournisseur in FOURNISSEURS:
+        conf = FOURNISSEURS[fournisseur]
+    else:
+        sys.exit("ERREUR fournisseur inconnu")
+    coll, meth, (ih, ip), (sh_, sp, ssec), caldav, carddav, mdp_requis = conf
+    for c in liste_brute():
+        if c["adresse"].lower() == adresse.lower():
+            sys.exit("ERREUR compte déjà présent")
+    secret = sys.stdin.read().strip() if mdp_requis else ""
+    if mdp_requis and not secret:
+        sys.exit("ERREUR mot de passe d'application requis")
+    nom = nom or adresse.split("@")[0]
+    pre = "pou-%d" % int(time.time())
+    u_coll, u_compte, u_ident, u_envoi = (pre + "-" + x + "-" + uuid.uuid4().hex[:8] for x in ("compte", "courrier", "identite", "envoi"))
+    oauth = not mdp_requis
+    meth_coll = meth if oauth else "plain/password"
+    sources = {}
+    sources[u_coll] = f"""[Data Source]
+DisplayName={adresse}
+Enabled=true
+Parent=
+
+[Authentication]
+Host=
+Method={meth_coll}
+Port=0
+ProxyUid=system-proxy
+RememberPassword=true
+User={adresse}
+CredentialName=
+IsExternal=false
+
+[Collection]
+BackendName={coll}
+CalendarEnabled={'true' if (oauth or caldav) else 'false'}
+ContactsEnabled={'true' if (oauth or carddav) else 'false'}
+Identity={adresse}
+MailEnabled=true
+AllowSourcesRename=false
+CalendarUrl={caldav}
+ContactsUrl={carddav}
+"""
+    sources[u_compte] = f"""[Data Source]
+DisplayName={adresse}
+Enabled=true
+Parent={u_coll}
+
+[Authentication]
+Host={ih}
+Method={meth}
+Port={ip}
+ProxyUid=system-proxy
+RememberPassword=true
+User={adresse}
+CredentialName=
+IsExternal=false
+
+[Mail Account]
+BackendName=imapx
+IdentityUid={u_ident}
+ArchiveFolder=
+NeedsInitialSetup=true
+MarkSeenTimeout=1500
+
+[Security]
+Method=ssl-on-alternate-port
+
+[Refresh]
+Enabled=true
+IntervalMinutes=10
+
+[Offline]
+StaySynchronized=true
+"""
+    sources[u_ident] = f"""[Data Source]
+DisplayName={adresse}
+Enabled=true
+Parent={u_coll}
+
+[Mail Identity]
+Address={adresse}
+Name={nom}
+
+[Mail Submission]
+TransportUid={u_envoi}
+"""
+    sources[u_envoi] = f"""[Data Source]
+DisplayName={adresse}
+Enabled=true
+Parent={u_coll}
+
+[Authentication]
+Host={sh_}
+Method={meth}
+Port={sp}
+ProxyUid=system-proxy
+RememberPassword=true
+User={adresse}
+CredentialName=
+IsExternal=false
+
+[Mail Transport]
+BackendName=smtp
+
+[Security]
+Method={ssec}
+"""
+    # secrets d'abord dans le trousseau (jamais dans les fichiers)
+    if secret:
+        for u in (u_coll, u_compte, u_envoi):
+            trousseau(u, adresse, secret)
+    arg = "{" + ", ".join("%s: %s" % (gv(u), gv(t)) for u, t in sources.items()) + "}"
+    ok, msg = gdbus("--object-path", CHEMIN, "--method", "org.gnome.evolution.dataserver.SourceManager.CreateSources", arg)
+    if not ok:
+        # registre injoignable : fichiers écrits directement, pris en compte au prochain démarrage du registre
+        os.makedirs(SOURCES, exist_ok=True)
+        for u, t in sources.items():
+            with open(os.path.join(SOURCES, u + ".source"), "w", encoding="utf-8") as f:
+                f.write(t)
+        relancer_registre()
+    print(json.dumps({"ok": True, "uid": u_coll, "connexion": oauth}))
+
+
+def liste_brute():
+    import io, contextlib
+    b = io.StringIO()
+    with contextlib.redirect_stdout(b):
+        liste()
+    return json.loads(b.getvalue() or "[]")
+
+
+def supprimer(uid):
+    s = lire_sources()
+    if uid not in s:
+        sys.exit("ERREUR compte inconnu")
+    descendants, pile = [], [uid]
+    while pile:
+        u = pile.pop()
+        descendants.append(u)
+        pile += [x for x, d in s.items() if d.get("Data Source", {}).get("Parent") == u and x not in descendants]
+    fait = False
+    ok, objets = gdbus("--object-path", CHEMIN, "--method", "org.freedesktop.DBus.ObjectManager.GetManagedObjects")
+    if ok:
+        for m in re.finditer(r"objectpath '([^']+)': \{'org\.gnome\.evolution\.dataserver\.Source': \{'UID': <'([^']*)'>", objets):
+            if m.group(2) == uid:
+                fait, _ = gdbus("--object-path", m.group(1), "--method", "org.gnome.evolution.dataserver.Source.Removable.Remove")
+                break
+    for u in descendants:
+        effacer_secret(u)
+        p = os.path.join(SOURCES, u + ".source")
+        if os.path.exists(p):
+            os.unlink(p)
+            fait = fait or True
+    if not ok:
+        relancer_registre()
+    print(json.dumps({"ok": True, "supprimes": len(descendants)}))
+
+
+def main():
+    a = sys.argv[1:]
+    if not a or a[0] == "liste":
+        liste()
+    elif a[0] == "ajouter" and len(a) >= 3:
+        ajouter(a[1], a[2], " ".join(a[3:]))
+    elif a[0] == "supprimer" and len(a) == 2:
+        supprimer(a[1])
+    else:
+        print(__doc__ or "usage : pou-comptes liste | ajouter FOURNISSEUR ADRESSE [NOM] | supprimer UID")
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

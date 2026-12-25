@@ -1,0 +1,387 @@
+#!/bin/sh
+#
+# pou-persistance — permanence du système Live : fichiers, applications téléchargées et réglages
+# survivent au redémarrage (aide root).
+#
+#   etat            JSON : {"possible","actif","libre","disque","existe","couches","taille","copie"}
+#   creer [Go]      crée la partition « pou-persist » APRÈS la fin de l'image (jamais sur l'image)
+#   plan            mesure le support (taille, image, espace libre) avant toute écriture ; résultat dans /var/run/pou-plan
+#   activer         (démarrage) mesure (plan), monte la partition, rend le système écrivable, restaure comptes et réglages
+#   sync            copie vers la partition ce qui n'y est pas encore (comptes, réglages, session de création)
+#   boucle          sync toutes les 45 s (lancé par rc.d/pou_persist)
+#   arreter         dernière sync puis démontage propre
+#   auto            Live : crée la partition toute seule au premier démarrage si l'espace libre suffit
+#   utilisateur-volatil NOM [oui|non]   ce compte ne garde pas ses fichiers (tmpfs) / les garde
+#
+# Racine du Live : au démarrage elle est montée par étiquette (/dev/iso9660/…). Écrire sur la clé fait alors « spoiler » les
+# géoms d'étiquettes par GEOM et la racine disparaît (Input/output error) ; un cd9660 monté DIRECTEMENT sur le disque n'a pas
+# de méthode « spoiled » et n'est pas touché. rc.d/pou_reroot remonte donc la racine sur le disque brut (reboot -r) au tout
+# début du démarrage ; la partition de permanence n'est utilisée que si cette racine sûre est en place.
+# Principe : la racine du Live est en lecture seule (cd9660). Les dossiers /usr/local, /compat/debian et
+# /boot/modules sont recouverts par unionfs : couche supérieure sur la partition (permanent) ou, sans
+# partition, en mémoire (les installations fonctionnent, mais ne survivent pas au redémarrage).
+# /home et la base des paquets passent par nullfs vers la partition ; comptes, mots de passe, Wi-Fi,
+# Bluetooth et réglages système sont restaurés depuis /persist/etc.
+set -u
+LABEL=pou-persist
+MIN=$((1024*1024*1024))        # 1 Go minimum
+ENTSECT=33                     # table GPT de secours : 32 secteurs d'entrées + 1 en-tête
+COUCHES="/usr/local /compat/debian /boot/modules"
+ETC_LISTE="wpa_supplicant.conf rc.conf.d localtime X11/xorg.conf.d bluetooth ssh ntp.conf hosts resolv.conf.head pf.conf.d"
+IDFILE=/usr/local/etc/pou/build-id
+LOGF=/var/log/pou-persistance.log
+journal() { echo "$(date '+%F %T') $*" >> "$LOGF"; }
+
+disque_boot() {
+  [ -n "${POU_DISQUE_LIVE:-}" ] && { echo "$POU_DISQUE_LIVE"; return; }
+  r="$(mount -p 2>/dev/null | awk '$2 == "/" { sub("^/dev/", "", $1); print $1 }')"
+  case "$r" in
+    iso9660/*|gpt/*|label/*) r="$(glabel status 2>/dev/null | awk -v l="$r" '$1 == l { print $3 }')" ;;
+  esac
+  case "$r" in cd*|md*|"") ;; *) echo "$r" | sed -E 's/p[0-9]+$//; s/s[0-9]+[a-z]?$//'; return ;; esac
+  p="$(glabel status 2>/dev/null | awk '/iso9660\/pouOS/ {print $3; exit}')"
+  [ -n "$p" ] && { echo "$p" | sed -E 's/p[0-9]+$//; s/s[0-9]+[a-z]?$//'; return; }
+  for n in $(sysctl -n kern.disks); do
+    case "$n" in cd*|md*) continue ;; esac
+    gpart show "$n" 2>/dev/null | grep -qE 'pouos-iso|efi|freebsd-boot' && { echo "$n"; return; }
+  done
+}
+
+# Premier secteur LIBRE du disque $1 : juste après la fin de l'image (zone de la GPT de secours incluse).
+# Les « blocs libres » de gpart NE sont PAS fiables ici : la table hybride ne décrit que le démarrage ;
+# le reste de l'image (le système lui-même) y apparaît comme libre.
+debut_libre() {
+  d="$1"
+  ligne="$(gpart show "$d" 2>/dev/null | awk '$1 == "=>" {print; exit}')"
+  [ -n "$ligne" ] || return 1
+  prem="$(echo "$ligne" | awk '{print $2}')"; tai="$(echo "$ligne" | awk '{print $3}')"
+  dernier=$((prem + tai - 1))
+  if echo "$ligne" | grep -q CORRUPT; then
+    fin=$((dernier + ENTSECT + 1))                        # fin de l'image d'origine
+  else
+    # table saine : si elle contient déjà « pou-persist », rien à faire ; sinon plus grand secteur utilisé
+    fin=$(gpart show -p "$d" 2>/dev/null | awk -v m=0 '$4 != "free" && $3 != "-" && NF>=4 {e=$1+$2; if (e>m) m=e} END {print m}')
+    [ -n "$fin" ] || fin=$((dernier + 1))
+    secteurs=$(diskinfo "$d" 2>/dev/null | awk '{print $4}')
+    # image jamais agrandie par gpart : l'ISO occupe jusqu'à sa propre fin
+    isofin=$(iso_fin_secteurs "$d"); [ "$isofin" -gt "$fin" ] && fin=$isofin
+  fi
+  echo $(( (fin + 2047) / 2048 * 2048 ))
+}
+
+# Fin de l'ISO 9660 (secteurs de 512 o) lue dans le descripteur de volume principal
+iso_fin_secteurs() {
+  v=$(dd if=/dev/"$1" bs=2048 skip=16 count=1 2>/dev/null | od -An -tu4 -j80 -N4 | tr -d ' ')
+  echo $(( ${v:-0} * 4 + 64 ))
+}
+
+libre_octets() {   # octets disponibles après l'image sur le disque $1
+  d="$1"; debut="$(debut_libre "$d")" || { echo 0; return; }
+  secteurs=$(diskinfo "$d" 2>/dev/null | awk '{print $4}'); secteurs=${secteurs:-0}
+  l=$(( secteurs - debut - ENTSECT - 1 )); [ $l -lt 0 ] && l=0
+  echo $(( l * 512 ))
+}
+
+actif() { mount | grep -q " /persist "; }
+copie_mode() { [ -f /var/run/pou-persist-copie ]; }
+couches_actives() { mount | grep -q "unionfs.* /usr/local\|:/.* on /usr/local (unionfs"; }
+
+etat() {
+  if [ ! -f /etc/diskless ]; then
+    printf '{"possible":false,"actif":false,"libre":0,"disque":"","raison":"installe"}\n'; return
+  fi
+  d="$(disque_boot)"
+  cou=false; mount | grep -q "on /usr/local (unionfs" && cou=true
+  if [ -n "$(dev_persist)" ]; then
+    taille=$(df -k /persist 2>/dev/null | awk 'NR==2 {print $2*1024}'); utilise=$(df -k /persist 2>/dev/null | awk 'NR==2 {print $3*1024}')
+    printf '{"possible":true,"actif":%s,"libre":0,"disque":"%s","existe":true,"couches":%s,"taille":%s,"utilise":%s,"copie":%s}\n' \
+      "$(actif && echo true || echo false)" "$d" "$cou" "${taille:-0}" "${utilise:-0}" "$(copie_mode && echo true || echo false)"
+    return
+  fi
+  [ -n "$d" ] || { printf '{"possible":false,"actif":false,"libre":0,"disque":"","raison":"aucun","couches":%s}\n' "$cou"; return; }
+  l="$(libre_octets "$d")"; l=${l:-0}
+  ok=false; [ "$l" -ge $MIN ] && ok=true
+  printf '{"possible":%s,"actif":false,"libre":%s,"disque":"%s","existe":false,"couches":%s}\n' "$ok" "$l" "$d" "$cou"
+}
+
+# --------------------------------------------------------------------------------------------------
+# Partition de permanence : /dev/gpt/pou-persist, ou, quand GEOM place la table sous l'identifiant du disque et ne crée pas
+# les étiquettes GPT, le nom du fournisseur lu dans « gpart show -l ».
+dev_persist() {
+  [ -e /dev/gpt/$LABEL ] && { echo /dev/gpt/$LABEL; return; }
+  for dd in $(sysctl -n kern.disks 2>/dev/null); do
+    case "$dd" in cd*|md*) continue ;; esac
+    n="$(gpart show -l -p "$dd" 2>/dev/null | awk -v l="$LABEL" '$4 == l { print $3; exit }')"
+    [ -n "$n" ] && [ -e "/dev/$n" ] && { echo "/dev/$n"; return; }
+  done
+}
+# Racine sûre : montée sur le disque brut (ou un disque non amovible par étiquette) ; jamais par une étiquette de la clé.
+racine_sure() {
+  r="$(mount -p 2>/dev/null | awk '$2 == "/" { print $1; exit }')"
+  case "$r" in
+    # Édition 32 bits de l'ISO universelle : l'étiquette est portée par la partition 3 ; créer/écrire la partition de permanence
+    # (une autre partition) ne « spoile » que les étiquettes du disque entier, pas celle-ci : la racine reste en place.
+    /dev/iso9660/pouOS_Legere) return 0 ;;
+    /dev/iso9660/*|/dev/gpt/*|/dev/gptid/*|/dev/label/*|/dev/diskid/*|/dev/msdosfs/*|/dev/cd[0-9]*) return 1 ;;
+    /dev/*) return 0 ;;
+  esac
+  return 1
+}
+# GEOM refuse l'écriture sur un disque dont la racine est montée sans cet indicateur (rétabli juste après)
+geom_ouvrir() { GF0="$(sysctl -n kern.geom.debugflags 2>/dev/null || echo 0)"; sysctl kern.geom.debugflags=16 >/dev/null 2>&1; }
+geom_fermer() { sysctl kern.geom.debugflags="${GF0:-0}" >/dev/null 2>&1; }
+
+creer() {
+  [ -f /etc/diskless ] || { echo "pas en mode Live"; exit 2; }
+  [ -n "$(dev_persist)" ] && { echo "existe déjà"; exit 0; }
+  racine_sure || { journal "création refusée : racine montée par étiquette (pou_reroot n'a pas agi)"; echo "indisponible : redémarrez le Live"; exit 9; }
+  d="$(disque_boot)"; [ -n "$d" ] || { echo "clé introuvable"; exit 3; }
+  debut="$(debut_libre "$d")" || { echo "table de partitions illisible"; exit 3; }
+  l="$(libre_octets "$d")"
+  [ "$l" -ge $MIN ] || { echo "espace libre insuffisant sur la clé (< 1 Go)"; exit 4; }
+  geom_ouvrir
+  gpart recover "$d" >/dev/null 2>&1 || true            # la copie de secours de la GPT passe en fin de disque
+  taille=""
+  if [ -n "${1:-}" ] && [ "$1" -gt 0 ] 2>/dev/null; then taille="-s ${1}g"; fi
+  # shellcheck disable=SC2086
+  pn="$(gpart add -a 1m -b "$debut" $taille -t freebsd-ufs -l $LABEL "$d" 2>>"$LOGF" | awk '/added/ { print $1 }')"
+  [ -n "$pn" ] || { geom_fermer; journal "gpart add a échoué (début $debut)"; echo "gpart add a échoué"; exit 5; }
+  PDEV=/dev/$pn; i=0; while [ ! -e $PDEV ] && [ $i -lt 20 ]; do sleep 0.5; i=$((i+1)); done
+  [ -e $PDEV ] || { geom_fermer; echo "partition invisible"; exit 6; }
+  # TRIM seulement si la clé/le disque l'annonce (pou-stockage) : sur un support qui ne le gère pas, il ne sert à rien
+  # et le noyau le signale à chaque montage.
+  OPT_TRIM=""; [ "$(/usr/local/libexec/pou-stockage "$d" 2>/dev/null | awk '{print $2}')" = oui ] && OPT_TRIM="-t"
+  journal "support $d : $(/usr/local/libexec/pou-stockage "$d" 2>/dev/null) ; newfs ${OPT_TRIM:-sans TRIM}"
+  newfs -U $OPT_TRIM -L $LABEL $PDEV >/dev/null 2>&1 || newfs -U -L $LABEL $PDEV >/dev/null 2>&1 || { geom_fermer; echo "newfs a échoué"; exit 7; }
+  journal "partition créée sur $d à partir du secteur $debut"
+  # activation immédiate : la session en cours est copiée vers la partition (effet complet au prochain démarrage)
+  monter_persist; rc=$?; geom_fermer
+  [ $rc = 0 ] || { echo "montage impossible"; exit 8; }
+  initialiser_persist
+  touch /var/run/pou-persist-copie /var/run/pou-persistant
+  sync_
+  ( /usr/local/libexec/pou-persistance boucle >/dev/null 2>&1 & )
+  ( /usr/local/etc/rc.d/pou_memoire onestart >/dev/null 2>&1 & )
+  echo ok
+}
+
+monter_persist() {
+  mkdir -p /persist
+  mount | grep -q " /persist " && return 0
+  dp="${PDEV:-$(dev_persist)}"; [ -n "$dp" ] || return 1
+  geom_ouvrir
+  fsck_ffs -p "$dp" >/dev/null 2>&1
+  mount -o noatime "$dp" /persist 2>>"$LOGF"; r=$?
+  geom_fermer
+  return $r
+}
+
+initialiser_persist() {
+  mkdir -p /persist/home /persist/etc /persist/upper /persist/var-db-pkg
+  chmod 755 /persist
+  [ -f $IDFILE ] && cp -p $IDFILE /persist/.pou-build
+}
+
+# --- démarrage ----------------------------------------------------------------------------------
+tmpfs_taille() {   # mémoire pour les installations sans partition : moitié de la RAM, 8 Go au plus
+  m=$(sysctl -n hw.physmem 2>/dev/null || echo 4294967296); t=$((m / 2)); [ $t -gt 8589934592 ] && t=8589934592
+  echo $t
+}
+
+# Mesure du support au tout début du démarrage, AVANT toute écriture (partition, système de fichiers, Flacon) : taille de la clé,
+# fin de l'image, espace libre derrière elle. Le résultat décide si la partition de permanence est créée et de quelle taille
+# (tout l'espace libre derrière l'image : elle suit la taille de la clé), et dimensionne le Flacon (20 % du libre, 2 Go au plus).
+plan() {
+  [ -f /etc/diskless ] || return 0
+  d="$(disque_boot)"; [ -n "$d" ] || return 0
+  total=$(diskinfo "$d" 2>/dev/null | awk '{print $3}')
+  image=$(( $(iso_fin_secteurs "$d") * 512 ))
+  libre="$(libre_octets "$d")"; libre=${libre:-0}
+  if [ -n "$(dev_persist)" ]; then etat=existe
+  elif [ "$libre" -ge $MIN ]; then etat=a-creer
+  else etat=espace-insuffisant; fi
+  flacon=$(( libre / 5 / 1048576 )); [ $flacon -gt 2048 ] && flacon=2048
+  {
+    echo "DISQUE=$d"; echo "TAILLE_SUPPORT=${total:-0}"; echo "TAILLE_IMAGE=$image"; echo "LIBRE=$libre"
+    echo "PERMANENCE=$etat"; echo "FLACON_MO=$flacon"
+  } > /var/run/pou-plan
+  journal "mesure du support $d : total ${total:-0} o, image $image o, libre $libre o, permanence $etat, Flacon prévu $flacon Mo"
+}
+
+activer() {
+  [ -f /etc/diskless ] || return 0
+  plan
+  # 1) la partition (si elle existe)
+  i=0; while [ -z "$(dev_persist)" ] && [ $i -lt 8 ]; do sleep 0.5; i=$((i+1)); done
+  persiste=0
+  if [ -n "$(dev_persist)" ] && ! racine_sure; then journal "partition de permanence présente mais racine montée par étiquette : non montée (protège le système)"; fi
+  if [ -n "$(dev_persist)" ] && racine_sure && monter_persist; then persiste=1; fi
+  if [ $persiste = 1 ]; then
+    initialiser_persist
+    # image mise à jour depuis la dernière fois : les couches d'applications de l'ancienne image sont mises de côté
+    if [ -f /persist/.pou-build ] && [ -f $IDFILE ] && ! cmp -s /persist/.pou-build $IDFILE; then
+      anc=/persist/upper.ancien-$(date +%Y%m%d%H%M%S); mv /persist/upper "$anc" 2>/dev/null; mkdir -p /persist/upper
+      mv /persist/var-db-pkg "$anc/var-db-pkg" 2>/dev/null; mkdir -p /persist/var-db-pkg
+      cp -p $IDFILE /persist/.pou-build; journal "image différente : anciennes couches dans $anc"
+    fi
+    BASE=/persist/upper
+  else
+    mkdir -p /var/pou-ram
+    mount | grep -q " /var/pou-ram " || mount -t tmpfs -o size=$(tmpfs_taille) tmpfs /var/pou-ram
+    BASE=/var/pou-ram/upper; mkdir -p $BASE
+  fi
+  # 2) système écrivable : unionfs sur les dossiers d'applications.
+  #    Sous FreeBSD 14 (édition Légère i386), unionfs bloque le système dès que plusieurs programmes lisent /usr/local en même temps
+  #    (verrous de nœuds ; corrigé seulement à partir de FreeBSD 15, jamais rétroporté). Le système Live y reste donc en lecture seule
+  #    (les applications de l'image fonctionnent ; /home, les comptes et les réglages restent permanents). Le menu de démarrage
+  #    « sans couches » (pou.sans_union=1) impose le même mode sur FreeBSD 15 ; pou.union=1 force unionfs sur FreeBSD 14.
+  sans_union=0
+  [ "$(uname -r | cut -d. -f1)" -lt 15 ] 2>/dev/null && [ -z "$(kenv -q pou.union 2>/dev/null)" ] && sans_union=1
+  [ -n "$(kenv -q pou.sans_union 2>/dev/null)" ] && sans_union=1
+  [ $sans_union = 1 ] && journal "pas d'unionfs (FreeBSD $(uname -r)) : système Live en lecture seule"
+  for c in $COUCHES; do
+    [ -d "$c" ] || continue
+    [ $sans_union = 1 ] && continue
+    n=$(echo "$c" | tr / _); mkdir -p "$BASE/$n"
+    mount | grep -q " on $c (unionfs" || mount -t unionfs "$BASE/$n" "$c" 2>>"$LOGF" || journal "unionfs impossible sur $c"
+  done
+  # 3) base des paquets : conservée avec les couches (sinon pkg ne reconnaîtrait plus les logiciels installés)
+  if [ $persiste = 1 ]; then
+    [ -f /persist/var-db-pkg/local.sqlite ] || cp -Rp /var/db/pkg/. /persist/var-db-pkg/ 2>/dev/null
+    mount -t nullfs /persist/var-db-pkg /var/db/pkg 2>>"$LOGF" || journal "nullfs pkg impossible"
+    # 4) /home
+    if [ ! -d /persist/home/pou ] && [ -z "$(ls -A /persist/home 2>/dev/null)" ]; then
+      (cd /home && tar -cf - . 2>/dev/null) | (cd /persist/home && tar -xpf - 2>/dev/null)
+    fi
+    mount -t nullfs /persist/home /home 2>>"$LOGF" || journal "nullfs home impossible"
+    # comptes marqués « volatils » : leur dossier reste en mémoire
+    [ -f /persist/volatils ] && while read -r u; do [ -n "$u" ] && [ -d "/home/$u" ] && mount -t tmpfs tmpfs "/home/$u" 2>/dev/null && chown "$u" "/home/$u" 2>/dev/null; done < /persist/volatils
+    restaurer_etc
+    touch /var/run/pou-persistant
+    journal "permanence active (home, applications, comptes, réglages)"
+  else
+    if [ $sans_union = 1 ]; then journal "Live sans partition : système en lecture seule (applications de l'image seulement)"
+    else journal "Live sans partition : applications installables mais perdues au redémarrage"; fi
+  fi
+  # liens d'index des applications (menu, /Applications)
+  /bin/sh /usr/local/sbin/pou-applications-maj >/dev/null 2>&1 &
+  kldxref /boot/modules >/dev/null 2>&1
+  return 0
+}
+
+# --- comptes et réglages --------------------------------------------------------------------------
+# Fusion des comptes : seuls les uid/gid >= 1001 de la partition sont repris ; le compte Live garde la
+# classe de langue choisie au menu de démarrage.
+fusion_passwd() {   # $1 = fichier persistant, $2 = fichier courant
+  awk -F: -v OFS=: '
+    NR==FNR { if ($3 >= 1001 && $1 != "nobody") p[$1]=$0; ordre[++n]=$1; next }
+    { if ($1 in p) { split(p[$1], a, ":"); if ($1 == "pou") a[5]=$5; l=a[1]; for (i=2;i<=10;i++) l=l OFS a[i]; print l; vu[$1]=1 } else print }
+    END { for (i=1;i<=n;i++) { u=ordre[i]; if ((u in p) && !(u in vu)) print p[u] } }
+  ' "$1" "$2"
+}
+fusion_group() {
+  awk -F: -v OFS=: '
+    NR==FNR { if ($3 >= 1001 && $1 != "nogroup") p[$1]=$0; ordre[++n]=$1; next }
+    { if ($1 in p) { print p[$1]; vu[$1]=1 } else print }
+    END { for (i=1;i<=n;i++) { u=ordre[i]; if ((u in p) && !(u in vu)) print p[u] } }
+  ' "$1" "$2"
+}
+
+restaurer_etc() {
+  [ -d /persist/etc ] || return 0
+  if [ -f /persist/etc/master.passwd ]; then
+    fusion_passwd /persist/etc/master.passwd /etc/master.passwd > /tmp/mp.$$ && cat /tmp/mp.$$ > /etc/master.passwd
+    rm -f /tmp/mp.$$
+    pwd_mkdb -p /etc/master.passwd >/dev/null 2>&1
+  fi
+  if [ -f /persist/etc/group ]; then
+    fusion_group /persist/etc/group /etc/group > /tmp/gp.$$ && cat /tmp/gp.$$ > /etc/group
+    rm -f /tmp/gp.$$
+  fi
+  for f in $ETC_LISTE; do
+    [ -e /persist/etc/$f ] || continue
+    mkdir -p "/etc/$(dirname "$f")"
+    cp -Rp /persist/etc/$f /etc/$(dirname "$f")/ 2>/dev/null
+  done
+  # configurations du dossier /usr/local/etc sont dans la couche unionfs ; réglages pouOS :
+  [ -d /persist/etc/pou ] && cp -Rp /persist/etc/pou/. /usr/local/etc/pou/ 2>/dev/null
+  # le menu de démarrage a le dernier mot sur la langue du compte Live (déjà fait par pou_mode)
+  return 0
+}
+
+sync_etc() {
+  mkdir -p /persist/etc
+  cp -p /etc/master.passwd /persist/etc/master.passwd 2>/dev/null
+  cp -p /etc/group /persist/etc/group 2>/dev/null
+  for f in $ETC_LISTE; do
+    [ -e /etc/$f ] || continue
+    mkdir -p "/persist/etc/$(dirname "$f")"
+    rsync -a /etc/$f /persist/etc/$(dirname "$f")/ 2>/dev/null || cp -Rp /etc/$f /persist/etc/$(dirname "$f")/ 2>/dev/null
+  done
+  [ -d /usr/local/etc/pou ] && { mkdir -p /persist/etc/pou; rsync -a /usr/local/etc/pou/ /persist/etc/pou/ 2>/dev/null; }
+}
+
+sync_() {
+  actif || exit 0
+  sync_etc
+  if copie_mode; then
+    # session de création : les couches et /home vivent encore en mémoire ; on les recopie
+    for c in $COUCHES; do
+      n=$(echo "$c" | tr / _)
+      [ -d /var/pou-ram/upper/$n ] && rsync -a /var/pou-ram/upper/$n/ /persist/upper/$n/ 2>/dev/null
+    done
+    rsync -a --exclude '.cache/' /home/ /persist/home/ 2>/dev/null
+    rsync -a /var/db/pkg/ /persist/var-db-pkg/ 2>/dev/null
+  fi
+  sync
+}
+
+boucle() {
+  [ -f /var/run/pou-persist-boucle.pid ] && kill -0 "$(cat /var/run/pou-persist-boucle.pid)" 2>/dev/null && exit 0
+  echo $$ > /var/run/pou-persist-boucle.pid
+  while sleep 45; do actif || continue; sync_ 2>/dev/null; done
+}
+
+arreter() {
+  [ -f /var/run/pou-persistant ] || exit 0
+  sync_
+  for c in $COUCHES; do mount | grep -q " on $c (unionfs" && umount -f "$c" 2>/dev/null; done
+  umount -f /var/db/pkg 2>/dev/null; umount -f /home 2>/dev/null
+  sync; umount /persist 2>/dev/null
+  exit 0
+}
+
+auto() {
+  [ -f /etc/diskless ] || exit 0
+  [ -n "$(dev_persist)" ] && exit 0
+  [ -e /var/run/pou-persist-auto ] && exit 0
+  touch /var/run/pou-persist-auto
+  [ -f /var/db/pou/persistance-refusee ] && exit 0      # l'utilisateur l'a désactivée
+  d="$(disque_boot)"; [ -n "$d" ] || exit 0
+  l="$(libre_octets "$d")"; l=${l:-0}
+  [ "$l" -ge $MIN ] || exit 0
+  creer
+}
+
+volatil() {   # utilisateur-volatil NOM [oui|non]
+  nom="${1:-}"; [ -n "$nom" ] || exit 2
+  actif || exit 0
+  touch /persist/volatils
+  grep -vx "$nom" /persist/volatils > /persist/volatils.n; cat /persist/volatils.n > /persist/volatils; rm -f /persist/volatils.n
+  [ "${2:-oui}" = oui ] && echo "$nom" >> /persist/volatils
+  exit 0
+}
+
+case "${1:-etat}" in
+  etat) etat ;;
+  creer) shift; creer "${1:-}" ;;
+  activer) activer ;;
+  plan) plan; cat /var/run/pou-plan 2>/dev/null ;;
+  sync) sync_ ;;
+  boucle) boucle ;;
+  arreter) arreter ;;
+  auto) auto ;;
+  utilisateur-volatil) shift; volatil "$@" ;;
+  paquets|restaurer) exit 0 ;;                  # anciennes commandes : les applications vivent maintenant dans les couches
+  *) echo "usage : pou-persistance etat|creer [Go]|activer|sync|boucle|arreter|auto|utilisateur-volatil NOM [oui|non]" >&2; exit 2 ;;
+esac

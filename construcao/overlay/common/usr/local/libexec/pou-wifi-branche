@@ -1,0 +1,4 @@
+#!/bin/sh
+# pouOS — une carte Wi-Fi vient d'apparaître (branchement à chaud) : tout est mis en route.
+sleep 2
+exec /usr/local/libexec/pou-reseau-aide wifi-preparer

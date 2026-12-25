@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Exec=/usr/local/bin/pou-webapp gemini
+Icon=/usr/local/share/pou/icones/pou-webapp-gemini.svg
+Terminal=false
+StartupWMClass=Gemini
+Categories=Utility;Office;Education;
+Keywords=gemini;ia;ai;chat;
+Name=Gemini
+Comment=Assistant Gemini de Google dans sa propre fenêtre (en ligne)
+Comment[pt_BR]=Assistente Gemini do Google em janela própria (on-line)
+Comment[pt]=Assistente Gemini da Google em janela própria (online)
+Comment[es]=Asistente Gemini de Google en su propia ventana (en línea)
+Comment[it]=Assistente Gemini di Google nella propria finestra (online)
+Comment[de]=Gemini-Assistent von Google im eigenen Fenster (online)
+Comment[pl]=Asystent Gemini od Google we własnym oknie (online)
+Comment[ja]=GoogleのGeminiを専用ウィンドウで(オンライン)
+Comment[en]=Google's Gemini assistant in its own window (online)

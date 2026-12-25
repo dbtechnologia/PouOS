@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Apparence et fond d'écran
+Name[pt_BR]=Aparência e papel de parede
+Name[pt]=Aparência e fundo
+Name[es]=Apariencia y fondo
+Name[it]=Aspetto e sfondo
+Name[de]=Erscheinungsbild und Hintergrund
+Name[pl]=Wygląd i tapeta
+Name[ja]=外観と壁紙
+Name[en]=Appearance & Wallpaper
+Comment=Clair/sombre, couleur, taille (grande à minimale), fonds dynamiques
+Comment[pt_BR]=Claro/escuro, cor, tamanho (grande a mínimo), papéis de parede dinâmicos
+Exec=/usr/local/bin/pou-apparence
+Icon=preferences-desktop-wallpaper
+Categories=Settings;

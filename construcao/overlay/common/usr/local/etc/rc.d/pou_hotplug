@@ -1,0 +1,32 @@
+#!/bin/sh
+#
+# PROVIDE: pou_hotplug
+# REQUIRE: LOGIN
+# KEYWORD: nojail shutdown
+#
+# pouOS — branchement à chaud permanent : toutes les 5 s pendant 3 minutes,
+# puis toutes les 30 s, le système met en route tout matériel apparu
+# (Wi-Fi, Bluetooth, son) sans qu'on ait à intervenir.
+
+. /etc/rc.subr
+
+name="pou_hotplug"
+rcvar="pou_hotplug_enable"
+pidfile="/var/run/pou_hotplug.pid"
+start_cmd="pou_hotplug_start"
+stop_cmd="pou_hotplug_stop"
+
+pou_hotplug_start()
+{
+	/usr/sbin/daemon -p "$pidfile" -f /usr/local/libexec/pou-hotplug-boucle
+}
+
+pou_hotplug_stop()
+{
+	[ -f "$pidfile" ] && kill "$(cat "$pidfile")" 2>/dev/null
+	rm -f "$pidfile"
+}
+
+load_rc_config $name
+: ${pou_hotplug_enable:="YES"}
+run_rc_command "$1"

@@ -1,0 +1,28 @@
+// pouOS — droits du bureau.
+// Les comptes du groupe operator (tous les comptes créés par pouOS) peuvent
+// éteindre, redémarrer et mettre en veille sans mot de passe, comme sur Mac.
+polkit.addRule(function (action, subject) {
+    if (!subject.isInGroup("operator") && !subject.isInGroup("wheel")) {
+        return polkit.Result.NOT_HANDLED;
+    }
+    var id = action.id;
+    if (id.indexOf("org.freedesktop.consolekit.system.") === 0 ||
+        id.indexOf("org.freedesktop.login1.power-off") === 0 ||
+        id.indexOf("org.freedesktop.login1.reboot") === 0 ||
+        id.indexOf("org.freedesktop.login1.suspend") === 0 ||
+        id.indexOf("org.freedesktop.login1.hibernate") === 0 ||
+        id === "org.freedesktop.consolekit.system.stop" ||
+        id === "org.freedesktop.consolekit.system.restart") {
+        return polkit.Result.YES;
+    }
+    return polkit.Result.NOT_HANDLED;
+});
+
+// Administrateurs (groupe wheel) : droits complets par défaut (mises à jour, installations, disques),
+// comme le compte root, sans demander de mot de passe.
+polkit.addRule(function (action, subject) {
+    if (subject.isInGroup("wheel")) {
+        return polkit.Result.YES;
+    }
+    return polkit.Result.NOT_HANDLED;
+});

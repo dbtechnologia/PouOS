@@ -1,0 +1,441 @@
+#!/usr/local/bin/python3.12
+"""pouOS — écrans et ports vidéo : détection automatique, modes maximaux, audio HDMI/DisplayPort.
+
+  pou-ecrans etat               JSON : sorties (VGA, DVI, HDMI, DisplayPort, USB-C/Thunderbolt vu comme DP/HDMI,
+                                 interne), modes, mode actuel, nom/fabricant lus dans l'EDID, capacités audio du moniteur
+  pou-ecrans auto               un passage : active les sorties branchées, choisit le meilleur mode, route le son
+  pou-ecrans surveiller         boucle (lancée par la session) : relance « auto » à chaque branchement/débranchement
+  pou-ecrans miroir | etendre [droite|gauche|haut|bas] | seul NOM | tout
+  pou-ecrans mode NOM LxH [HZ]  | pou-ecrans max NOM | pou-ecrans politique max|preferee
+
+Le matériel vidéo (Intel, AMD, NVIDIA) fournit les sorties ; ce programme n'invente rien : tout vient de xrandr, de
+l'EDID du moniteur et de /dev/sndstat. Ne remplace pas KDE (kscreen) : il intervient seulement quand une sortie
+branchée reste éteinte, la première fois qu'un moniteur est vu (meilleure fréquence), et pour le son.
+"""
+import hashlib, json, os, re, subprocess, sys, time
+
+CFG = os.path.expanduser("~/.config/pou")
+FICHIER = CFG + "/ecrans.json"
+LOG = CFG + "/ecrans.log"
+TAUX = [32000, 44100, 48000, 88200, 96000, 176400, 192000]
+
+
+def journal(m):
+    try:
+        os.makedirs(CFG, exist_ok=True)
+        with open(LOG, "a") as f:
+            f.write(time.strftime("%F %T ") + m + "\n")
+    except OSError:
+        pass
+
+
+def lancer(cmd, t=20):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=t)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def etat_fichier():
+    try:
+        return json.load(open(FICHIER))
+    except (OSError, ValueError):
+        return {}
+
+
+def ecrire_etat(d):
+    try:
+        os.makedirs(CFG, exist_ok=True)
+        json.dump(d, open(FICHIER, "w"))
+    except OSError:
+        pass
+
+
+# --------------------------------------------------------------------------- EDID
+def edid_info(hexa):
+    """Nom, fabricant et capacités audio (CEA-861) d'un EDID donné en hexadécimal."""
+    try:
+        b = bytes.fromhex(hexa)
+    except ValueError:
+        return {}
+    if len(b) < 128 or b[:8] != bytes.fromhex("00ffffffffffff00"):
+        return {}
+    m = (b[8] << 8) | b[9]
+    fab = "".join(chr(64 + ((m >> s) & 31)) for s in (10, 5, 0))
+    nom = ""
+    for i in range(54, 126, 18):
+        if b[i:i + 3] == b"\x00\x00\x00" and b[i + 3] == 0xFC:
+            nom = b[i + 5:i + 18].split(b"\n")[0].decode("ascii", "replace").strip()
+    info = {"fabricant": fab, "nom": nom, "id": hashlib.sha1(b[:128]).hexdigest()[:10], "audio": None, "hdmi": False}
+    rates, canaux, bits, formats = set(), 0, 0, set()
+    for k in range(1, (b[126] if len(b) > 126 else 0) + 1):
+        e = b[128 * k:128 * (k + 1)]
+        if len(e) < 128 or e[0] != 0x02:
+            continue
+        d = e[2]
+        i = 4
+        while i < d and i < 127:
+            tag, ln = e[i] >> 5, e[i] & 31
+            blk = e[i + 1:i + 1 + ln]
+            if tag == 1:                                   # blocs de descripteurs audio (3 octets)
+                for j in range(0, len(blk) - 2, 3):
+                    fmt = (blk[j] >> 3) & 15
+                    formats.add(fmt)
+                    if fmt == 1:                           # PCM linéaire
+                        canaux = max(canaux, (blk[j] & 7) + 1)
+                        for n, hz in enumerate((32000, 44100, 48000, 88200, 96000, 176400, 192000)):
+                            if blk[j + 1] & (1 << n):
+                                rates.add(hz)
+                        for n, bt in enumerate((16, 20, 24)):
+                            if blk[j + 2] & (1 << n):
+                                bits = max(bits, bt)
+            elif tag == 3 and ln >= 3 and blk[:3] == b"\x03\x0c\x00":
+                info["hdmi"] = True
+            i += ln + 1
+    if rates:
+        info["audio"] = {"hz_max": max(rates), "canaux": canaux, "bits": bits or 16,
+                         "flux": sorted(f for f in formats if f != 1)}
+    return info
+
+
+# --------------------------------------------------------------------------- xrandr
+def type_sortie(nom):
+    n = nom.upper()
+    if re.match(r"(EDP|LVDS|DSI)", n):
+        return "interne"
+    for p, t in (("HDMI", "HDMI"), ("DISPLAYPORT", "DP"), ("DP", "DP"), ("DVI", "DVI"), ("VGA", "VGA"),
+                 ("VIRTUAL", "virtuel"), ("TV", "TV"), ("S-VIDEO", "TV"), ("COMPOSITE", "TV"), ("DIN", "TV")):
+        if n.startswith(p):
+            return t
+    return "autre"
+
+
+def lire(sonder=True):
+    # « --query » fait sonder TOUTES les sorties par le pilote (lecture EDID par le câble) : sur beaucoup de cartes cela
+    # gèle l'affichage quelques dizaines de millisecondes. « --current » relit l'état connu, sans sonder.
+    r = lancer(["xrandr", "--query" if sonder else "--current", "--props"])
+    if not r or r.returncode != 0:
+        return None
+    sorties, cur, dans_edid, hexa = [], None, False, ""
+    for l in r.stdout.splitlines():
+        m = re.match(r"^(\S+) (connected|disconnected)(?: primary)?(?: (\d+)x(\d+)\+(-?\d+)\+(-?\d+))?", l)
+        if m:
+            if cur is not None:
+                cur["edid"] = edid_info(hexa) if hexa else {}
+                sorties.append(cur)
+            cur = {"nom": m.group(1), "connecte": m.group(2) == "connected", "primaire": " primary " in l,
+                   "actif": m.group(3) is not None, "type": type_sortie(m.group(1)), "modes": []}
+            if m.group(3):
+                cur.update(x=int(m.group(5)), y=int(m.group(6)), largeur=int(m.group(3)), hauteur=int(m.group(4)))
+            dans_edid, hexa = False, ""
+            continue
+        if cur is None:
+            continue
+        if l.startswith("\tEDID:"):
+            dans_edid = True
+            continue
+        if dans_edid:
+            if re.match(r"^\t\t[0-9a-fA-F]+$", l):
+                hexa += l.strip()
+                continue
+            dans_edid = False
+        mm = re.match(r"^\s{2,3}(\d+x\d+)i?\s+(.*)$", l)
+        if mm and not l.startswith("\t"):
+            for tok in re.findall(r"(\d+\.\d+)([*+ ]*)", mm.group(2)):
+                hz, marques = float(tok[0]), tok[1]
+                cur["modes"].append({"res": mm.group(1), "hz": hz, "actuel": "*" in marques, "prefere": "+" in marques})
+    if cur is not None:
+        cur["edid"] = edid_info(hexa) if hexa else {}
+        sorties.append(cur)
+    return sorties
+
+
+def mode_actuel(s):
+    return next((m for m in s["modes"] if m["actuel"]), None)
+
+
+def mode_prefere(s):
+    return next((m for m in s["modes"] if m["prefere"]), None) or (s["modes"][0] if s["modes"] else None)
+
+
+def meilleur_hz(s, res):
+    hz = [m["hz"] for m in s["modes"] if m["res"] == res]
+    return max(hz) if hz else None
+
+
+def meilleur_mode(s, politique):
+    """Mode préféré (résolution native) à la fréquence la plus haute ; « max » : plus grande résolution possible."""
+    if not s["modes"]:
+        return None
+    if politique == "max":
+        res = max((m["res"] for m in s["modes"]), key=lambda r: (int(r.split("x")[0]) * int(r.split("x")[1])))
+    else:
+        p = mode_prefere(s)
+        res = p["res"]
+    return res, meilleur_hz(s, res)
+
+
+def xr(*args):
+    r = lancer(["xrandr"] + list(args))
+    if r is None or r.returncode != 0:
+        journal("xrandr %s -> %s" % (" ".join(args), (r.stderr.strip() if r else "échec")))
+        return False
+    return True
+
+
+def appliquer_mode(nom, res, hz):
+    args = ["--output", nom, "--mode", res]
+    if hz:
+        args += ["--rate", "%.2f" % hz]
+    if xr(*args):
+        return True
+    return xr("--output", nom, "--mode", res) or xr("--output", nom, "--auto")
+
+
+# --------------------------------------------------------------------------- étendre / miroir / seul
+def etendre(sens="droite"):
+    s = [x for x in lire() or [] if x["connecte"]]
+    if not s:
+        return False
+    politique = etat_fichier().get("politique", "preferee")
+    ordre = [x for x in s if x["type"] == "interne"] + [x for x in s if x["type"] != "interne"]
+    plan, x0, y0 = [], 0, 0
+    for o in ordre:
+        mm = meilleur_mode(o, politique)
+        if not mm:
+            plan.append((o, None, None, x0, y0))
+            continue
+        w, h = (int(v) for v in mm[0].split("x"))
+        if sens == "gauche": x0 -= w
+        if sens == "haut": y0 -= h
+        plan.append((o, mm[0], mm[1], x0, y0))
+        if sens == "droite": x0 += w
+        if sens == "bas": y0 += h
+    mx = min(p[3] for p in plan); my = min(p[4] for p in plan)       # positions toujours >= 0
+    args = []
+    for i, (o, res, hz, x, y) in enumerate(plan):
+        if res is None:
+            args += ["--output", o["nom"], "--auto"]
+            continue
+        args += ["--output", o["nom"], "--mode", res] + (["--rate", "%.2f" % hz] if hz else []) + ["--pos", "%dx%d" % (x - mx, y - my)]
+        if i == 0:
+            args += ["--primary"]
+    if not xr(*args):
+        for o in ordre:
+            xr("--output", o["nom"], "--auto")
+    for o in [x for x in lire() or [] if not x["connecte"] and x["actif"]]:
+        xr("--output", o["nom"], "--off")
+    return True
+
+
+def miroir():
+    s = [x for x in lire() or [] if x["connecte"]]
+    if len(s) < 2:
+        return False
+    communs = set(m["res"] for m in s[0]["modes"])
+    for o in s[1:]:
+        communs &= set(m["res"] for m in o["modes"])
+    if not communs:
+        return False
+    res = max(communs, key=lambda r: int(r.split("x")[0]) * int(r.split("x")[1]))
+    args = []
+    for i, o in enumerate(s):
+        hz = meilleur_hz(o, res)
+        args += ["--output", o["nom"], "--mode", res] + (["--rate", "%.2f" % hz] if hz else []) + ["--pos", "0x0"]
+        if i == 0:
+            args += ["--primary"]
+    return xr(*args)
+
+
+def seul(nom):
+    args = []
+    for o in lire() or []:
+        if o["nom"] == nom:
+            mm = meilleur_mode(o, etat_fichier().get("politique", "preferee"))
+            args += ["--output", nom, "--mode", mm[0]] + (["--rate", "%.2f" % mm[1]] if mm and mm[1] else []) + ["--pos", "0x0", "--primary"]
+        elif o["actif"]:
+            args += ["--output", o["nom"], "--off"]
+    return bool(args) and xr(*args)
+
+
+# --------------------------------------------------------------------------- son HDMI / DisplayPort
+def unites_hdmi():
+    """Numéros pcmN qui sortent par HDMI/DisplayPort (d'après /dev/sndstat)."""
+    try:
+        txt = open("/dev/sndstat").read()
+    except OSError:
+        return []
+    return [int(m.group(1)) for m in re.finditer(r"^pcm(\d+):\s*<[^>]*(HDMI|DisplayPort|\bDP\b)[^>]*>", txt, re.M | re.I)]
+
+
+def sinks():
+    r = lancer(["pactl", "--format=json", "list", "sinks"], 8)
+    try:
+        return json.loads(r.stdout) if r and r.stdout else []
+    except ValueError:
+        return []
+
+
+def sink_hdmi():
+    unites = unites_hdmi()
+    for s in sinks():
+        txt = "%s %s" % (s.get("name", ""), s.get("description", ""))
+        if re.search(r"hdmi|displayport|\bdp\b", txt, re.I) or any(re.search(r"dsp%d\b" % u, txt) for u in unites):
+            return s["name"]
+    return None
+
+
+def sink_defaut():
+    r = lancer(["pactl", "get-default-sink"], 5)
+    return r.stdout.strip() if r and r.returncode == 0 else ""
+
+
+def router_son(sorties, nouveaux, partis):
+    """HDMI/DP branché → son vers l'écran, à la meilleure qualité que son EDID annonce ; débranché → retour."""
+    d = etat_fichier()
+    av = [s for s in sorties if s["connecte"] and s["actif"] and s["type"] in ("HDMI", "DP")]
+    audio = [(s, s["edid"].get("audio")) for s in av if s["edid"].get("audio")]
+    if audio:
+        s, a = max(audio, key=lambda x: x[1]["hz_max"])
+        hz = a["hz_max"]
+        unites = unites_hdmi()
+        if unites and nouveaux:   # seulement au branchement : jamais de réglage répété en cours d'utilisation
+            lancer(["doas", "-n", "/usr/local/libexec/pou-ecrans-son", str(unites[0]), str(hz), "defaut" if nouveaux else "garder"])
+        if nouveaux:
+            cible = sink_hdmi()
+            if cible:
+                if not d.get("sink_avant") and sink_defaut() != cible:
+                    d["sink_avant"] = sink_defaut()
+                lancer(["pactl", "set-default-sink", cible], 5)
+                journal("son -> %s (%s, jusqu'à %d Hz, %d bits, %d canaux)" % (cible, s["nom"], hz, a["bits"], a["canaux"]))
+    elif partis and d.get("sink_avant"):
+        lancer(["pactl", "set-default-sink", d["sink_avant"]], 5)
+        journal("son -> retour à %s" % d["sink_avant"])
+        d.pop("sink_avant", None)
+    ecrire_etat(d)
+
+
+# --------------------------------------------------------------------------- passage automatique
+def signature(sorties):
+    return sorted("%s:%s" % (s["nom"], s["edid"].get("id", "-")) for s in sorties if s["connecte"])
+
+
+def auto(precedent=None):
+    sorties = lire()
+    if sorties is None:
+        return None
+    d = etat_fichier()
+    sig = signature(sorties)
+    avant = set(precedent or d.get("sig", []))
+    nouveaux = [x for x in sig if x not in avant]
+    partis = [x for x in avant if x not in sig]
+    politique = d.get("politique", "preferee")
+    vus = set(d.get("vus", []))
+    # 1) sortie branchée mais éteinte : on laisse KDE agir quelques secondes, puis on l'allume à la main
+    eteintes = [s for s in sorties if s["connecte"] and not s["actif"]]
+    if eteintes and (nouveaux or not precedent):
+        time.sleep(4)
+        sorties = lire() or sorties
+        eteintes = [s for s in sorties if s["connecte"] and not s["actif"]]
+        if eteintes:
+            journal("sorties éteintes après branchement : %s -> étendre" % ",".join(s["nom"] for s in eteintes))
+            etendre()
+            sorties = lire() or sorties
+    # 2) première fois qu'on voit ce moniteur : meilleure fréquence à sa résolution (puis on respecte ses choix)
+    for s in sorties:
+        cle = "%s:%s" % (s["nom"], s["edid"].get("id", "-"))
+        if not (s["connecte"] and s["actif"]) or cle in vus:
+            continue
+        vus.add(cle)
+        mm = meilleur_mode(s, politique)
+        cur = mode_actuel(s)
+        if mm and cur and (mm[0] != cur["res"] or (mm[1] and mm[1] > cur["hz"] + 0.5)):
+            appliquer_mode(s["nom"], mm[0], mm[1])
+            journal("%s : %s @ %.2f Hz" % (s["nom"], mm[0], mm[1] or 0))
+    d["vus"] = sorted(vus)
+    d["sig"] = sig
+    ecrire_etat(d)
+    # 3) son
+    router_son(lire() or sorties, bool(nouveaux), bool(partis))
+    return sig
+
+
+EVT = "/var/run/pou-ecrans.evt"   # touché par devd à chaque branchement/débranchement d'un écran (DRM)
+
+
+def evt_date():
+    try:
+        return os.stat(EVT).st_mtime
+    except OSError:
+        return 0
+
+
+def surveiller():
+    """Surveillance des écrans SANS jamais sonder les sorties en boucle : sonder (« xrandr --query ») fait relire l'EDID
+    par le câble et, sur beaucoup de cartes et de moniteurs (Intel, AMD, NVIDIA, VGA/DVI/HDMI), l'image se coupe et
+    se rallume — l'écran semblait « redémarrer » tout seul. Ici :
+      • état relu toutes les 2 s avec « --current » (aucun accès au câble, aucun à-coup) ;
+      • sondage complet seulement quand un écran est réellement branché ou débranché (événement DRM via devd, ou
+        changement vu par le serveur X), puis action une seule fois ;
+      • aucune boucle possible : après une action de pouOS, les changements qu'elle provoque elle-même sont ignorés."""
+    precedent, dernier, evt = None, None, evt_date()
+    calme_jusqua = 0.0
+    premier = True
+    while True:
+        e = evt_date()
+        sonder = premier or e != evt
+        evt = e
+        s = lire(sonder=sonder)
+        if s is not None:
+            # signature sans EDID : identique que l'état soit sondé ou non (pas de faux changement)
+            sig = sorted("%s:%s:%s" % (x["nom"], int(x["connecte"]), int(x["actif"])) for x in s)
+            if sig != dernier:
+                if time.time() < calme_jusqua and not sonder:
+                    dernier = sig          # conséquence de notre propre action : rien à refaire
+                else:
+                    dernier = sig
+                    if not sonder:
+                        s = lire(sonder=True)   # vrai changement : lecture complète une seule fois
+                    nouveau = auto(precedent)
+                    if nouveau is not None:
+                        precedent = nouveau
+                    calme_jusqua = time.time() + 8
+                    s2 = lire(sonder=False)
+                    if s2 is not None:
+                        dernier = sorted("%s:%s:%s" % (x["nom"], int(x["connecte"]), int(x["actif"])) for x in s2)
+        premier = False
+        time.sleep(2)
+
+
+def etat_json():
+    s = lire()
+    if s is None:
+        print(json.dumps({"erreur": "xrandr"})); return
+    print(json.dumps({"sorties": s, "politique": etat_fichier().get("politique", "preferee"),
+                      "unites_hdmi": unites_hdmi()}, ensure_ascii=False))
+
+
+def main():
+    c = sys.argv[1] if len(sys.argv) > 1 else "etat"
+    if c == "etat": etat_json()
+    elif c == "auto": auto()
+    elif c == "surveiller": surveiller()
+    elif c == "miroir": print("ok" if miroir() else "erreur")
+    elif c == "etendre": print("ok" if etendre(sys.argv[2] if len(sys.argv) > 2 else "droite") else "erreur")
+    elif c == "seul" and len(sys.argv) > 2: print("ok" if seul(sys.argv[2]) else "erreur")
+    elif c == "tout": print("ok" if etendre() else "erreur")
+    elif c == "mode" and len(sys.argv) > 3:
+        print("ok" if appliquer_mode(sys.argv[2], sys.argv[3], float(sys.argv[4]) if len(sys.argv) > 4 else None) else "erreur")
+    elif c == "max" and len(sys.argv) > 2:
+        for o in lire() or []:
+            if o["nom"] == sys.argv[2]:
+                mm = meilleur_mode(o, "max")
+                print("ok" if mm and appliquer_mode(o["nom"], mm[0], mm[1]) else "erreur")
+    elif c == "politique" and len(sys.argv) > 2 and sys.argv[2] in ("max", "preferee"):
+        d = etat_fichier(); d["politique"] = sys.argv[2]; ecrire_etat(d); print("ok")
+    else:
+        print(__doc__); sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

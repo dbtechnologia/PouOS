@@ -1,0 +1,851 @@
+#!/usr/local/bin/python3.12
+"""pou-gouverneur — gouverneur de performance de pouOS, en temps réel, en permanence.
+
+Au démarrage : puissance maximale de la machine (fréquence, priorité, cache) jusqu'à ce que le
+bureau soit prêt et au repos. Ensuite : la performance suit l'usage réel, toutes les 1 à 3 s :
+
+  • clé USB / carte SD en usage réel (flux soutenu)  -> PRIORITÉ : processeur rapide, lecture
+    anticipée et écriture groupée élargies, processus qui lisent/écrivent sur le support
+    passent devant, indexeurs mis en arrière-plan ;
+  • Internet (Wi-Fi, Ethernet, téléphone USB)       -> tampons TCP élargis, arrière-plan réduit ;
+  • disque interne chargé                           -> lecture anticipée, cache élargi ;
+  • calcul intensif                                 -> fréquence maximale ;
+  • audio Bluetooth/USB actif                        -> contrainte permanente : latence basse,
+    jamais de fréquence au plus bas, priorité du serveur audio ;
+  • mémoire : partage intelligent entre applications et cache ; sous pression, le cache ZFS
+    est réduit, l'indexation est suspendue puis reprise, l'arrière-plan passe en priorité inactive.
+La priorité PASSE AUTOMATIQUEMENT d'un usage à l'autre (avec hystérésis) selon le flux réel.
+
+  pou-gouverneur                  démon (lancé par rc.d/pou_gouverneur)
+  pou-gouverneur once             une mesure + décision, affichées en JSON (diagnostic)
+  pou-gouverneur mode auto|max|eco|off
+  pou-gouverneur etat             dernier état publié
+  pou-gouverneur appris           ce qui a été appris (démarrage, applications habituelles)
+  pou-gouverneur precharge on|off pré-lecture des applications habituelles
+  pou-gouverneur oublier          efface l'apprentissage
+"""
+import ctypes, json, os, re, signal, struct, subprocess, sys, threading, time
+
+ETAT = "/var/run/pou-gouverneur.json"
+CONF = "/var/db/pou/gouverneur.conf"
+APPRIS = "/var/db/pou/gouverneur-appris.json"      # ce que le gouverneur apprend de la machine et de l'usage
+SANS_PRECHARGE = "/var/db/pou/gouverneur-sans-precharge"   # présent = pré-lecture des applications habituelles désactivée
+PRET = "/var/run/pou-session-prete"
+FOCUS_POIDS = {"usb": 1.3, "reseau": 1.0, "disque": 0.9, "calcul": 0.7}
+ARRIERE_PLAN = ("baloo_file", "baloo_file_extractor", "pkg", "freebsd-update", "updatedb", "fc-cache",
+                "kdeconnectd_idle", "tracker-miner-fs", "locate.updatedb", "find", "makewhatis", "periodic")
+AUDIO = ("virtual_oss", "pipewire", "wireplumber", "pulseaudio", "pipewire-pulse")
+# Plasma (64 bits) et Xfce (édition Légère, 32 bits) : serveur graphique, gestionnaire de fenêtres, barres, Dock
+INTERACTIF = ("Xorg", "kwin_x11", "plasmashell", "kwin_wayland", "xfwm4", "xfce4-panel", "xfdesktop", "plank",
+              "xfce4-session", "lightdm-gtk-greeter", "sddm-greeter", "sddm-greeter-qt6")
+CANIVETE = ("wineserver", "wineserver64")
+NICE = {"interactif": -5, "audio": -8, "fond": 15, "fond_doux": 5, "support": -5}
+
+
+def sh(cmd, t=6):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=t).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+# Lecture du noyau SANS lancer de processus (sysctlbyname de la libc) : sur un vieux PC 32 bits, lancer « sysctl » des
+# dizaines de fois par seconde coûtait plus cher que tout ce que le gouverneur pouvait gagner. Repli : la commande sysctl.
+try:
+    _LIBC = ctypes.CDLL("libc.so.7", use_errno=True)
+    _LIBC.sysctlbyname.argtypes = [ctypes.c_char_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_size_t), ctypes.c_void_p, ctypes.c_size_t]
+except (OSError, AttributeError):
+    _LIBC = None
+
+
+def sysctl_brut(n):
+    if _LIBC is None:
+        return None
+    nom, taille = n.encode(), ctypes.c_size_t(0)
+    if _LIBC.sysctlbyname(nom, None, ctypes.byref(taille), None, 0) != 0:
+        return None
+    taille.value += 64
+    buf = ctypes.create_string_buffer(taille.value)
+    if _LIBC.sysctlbyname(nom, buf, ctypes.byref(taille), None, 0) != 0:
+        return None
+    return buf.raw[:taille.value]
+
+
+def sysctl_int(n, defaut=0):
+    b = sysctl_brut(n)
+    if b is None:
+        try:
+            return int(sh(["sysctl", "-n", n], 3).strip())
+        except ValueError:
+            return defaut
+    if len(b) == 4:
+        return struct.unpack("=i", b)[0]
+    if len(b) == 8:
+        return struct.unpack("=q", b)[0]
+    return defaut
+
+
+def sysctl_get(n):
+    """valeur NUMÉRIQUE en texte, comme « sysctl -n » ('' si absente)"""
+    if _LIBC is None:
+        return sh(["sysctl", "-n", n], 3).strip()
+    b = sysctl_brut(n)
+    if b is None or len(b) not in (4, 8):
+        return ""
+    return str(sysctl_int(n))
+
+
+def sysctl_str(n):
+    """valeur CHAÎNE (ex. kern.disks)"""
+    if _LIBC is None:
+        return sh(["sysctl", "-n", n], 3).strip()
+    b = sysctl_brut(n)
+    return b.split(b"\0")[0].decode("utf-8", "replace").strip() if b is not None else ""
+
+
+def sysctl_longs(n):
+    """tableau de « long » natifs (4 octets en 32 bits, 8 en 64 bits) — ex. kern.cp_time"""
+    b = sysctl_brut(n)
+    if b is None:
+        return [int(x) for x in sh(["sysctl", "-n", n], 3).split() if x.lstrip("-").isdigit()]
+    t = struct.calcsize("@l")
+    return list(struct.unpack("@%dl" % (len(b) // t), b[:len(b) // t * t]))
+
+
+def sysctl_existe(n):
+    return sysctl_brut(n) is not None if _LIBC is not None else bool(sh(["sysctl", "-n", n], 3).strip())
+
+
+def sysctl_regler(valeurs):
+    """plusieurs réglages en UN seul processus ; seules les clés présentes dans ce noyau sont envoyées"""
+    a = ["%s=%s" % (k, v) for k, v in valeurs.items() if sysctl_existe(k)]
+    if a:
+        subprocess.run(["sysctl"] + a, capture_output=True)
+    return bool(a)
+
+
+def ncpu():
+    return max(1, sysctl_int("hw.ncpu", 1))
+
+
+def regler_epp(v):
+    """Préférence énergie/performance de TOUS les cœurs (avant : seulement le cœur 0) — Intel Speed Shift (HWP), et AMD
+    (CPPC) quand le noyau le propose. Sans effet sur les processeurs qui n'ont ni l'un ni l'autre."""
+    d = {}
+    for i in range(ncpu()):
+        d["dev.hwpstate_intel.%d.epp" % i] = v
+        d["dev.hwpstate_amd.%d.epp" % i] = v
+    return sysctl_regler(d)
+
+
+def regler_veille_cpu(etat):
+    """États de veille du processeur (C1 = réactif ; Cmax = économe) pour tous les cœurs."""
+    if not sysctl_regler({"hw.acpi.cpu.cx_lowest": etat}):
+        sysctl_regler({"dev.cpu.%d.cx_lowest" % i: etat for i in range(ncpu())})
+
+
+class Processus:
+    """Instantané de la table des processus : UN seul « ps » pour tout (avant : un pgrep par nom, ~20 processus)."""
+    def __init__(self):
+        self.t, self.par_nom, self.args = 0, {}, {}
+
+    def maj(self, maintenant, age=4.5):
+        if maintenant - self.t < age:
+            return
+        par_nom, args = {}, {}
+        for l in sh(["ps", "-axwwo", "pid=,ucomm=,args="], 5).splitlines():
+            c = l.split(None, 2)
+            if len(c) >= 2 and c[0].isdigit():
+                p = int(c[0]); par_nom.setdefault(c[1], []).append(p)
+                args[p] = c[2] if len(c) > 2 else ""
+        self.par_nom, self.args, self.t = par_nom, args, maintenant
+
+    def pids(self, noms):
+        r = []
+        for n in noms:
+            r += self.par_nom.get(n, [])
+        return r
+
+    def actif(self, nom):
+        return bool(self.par_nom.get(nom))
+
+
+PROC = Processus()
+
+
+_PROFIL = {"t": 0, "v": {}}
+
+
+def materiel():
+    """Profil matériel détecté au démarrage par pou-detect (/var/db/pou/profil) : processeur (Intel/AMD, pilote de
+    fréquence), classe de RAM, mémoire réservée au graphisme, type et TRIM de chaque disque. Relu toutes les 60 s."""
+    if time.time() - _PROFIL["t"] < 60 and _PROFIL["v"]:
+        return _PROFIL["v"]
+    d = {}
+    try:
+        for l in open("/var/db/pou/profil"):
+            m = re.match(r'([A-Z_]+)="?(.*?)"?\s*$', l)
+            if m:
+                d[m.group(1)] = m.group(2)
+    except OSError:
+        pass
+    disques = {}
+    for x in d.get("DISQUES", "").split():
+        c = x.split(":")
+        if len(c) >= 2:
+            disques[c[0]] = {"type": c[1], "trim": len(c) > 2 and c[2] == "oui"}
+    v = {"arch": d.get("ARCH", os.uname().machine), "cpu_fab": d.get("CPU_FAB", ""), "cpu_pilote": d.get("CPU_PILOTE", ""),
+         "coeurs": ncpu(), "ram_mo": int(d.get("MEM_MO", "0") or 0), "ram_classe": d.get("RAM_CLASSE", ""),
+         "reserve_fw_mo": int(d.get("RESERVE_FW_MO", "0") or 0), "racine": d.get("RACINE_DISQUE", ""),
+         "racine_type": d.get("RACINE_TYPE", ""), "disques": disques}
+    _PROFIL.update(t=time.time(), v=v)
+    return v
+
+
+# ----------------------------------------------------------------------------- mesures
+class Disques(threading.Thread):
+    """iostat en flux continu : débit (Mo/s) et occupation (%) par périphérique."""
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.val = {}
+        self.types = {}
+        self.maj_types = 0
+
+    def run(self):
+        while True:
+            try:
+                p = subprocess.Popen(["iostat", "-x", "-d", "-w", "1"], stdout=subprocess.PIPE, text=True)
+                premier = True
+                nouv = {}
+                for l in p.stdout:
+                    c = l.split()
+                    if not c:
+                        continue
+                    if c[0] == "device":              # début d'un rapport
+                        if nouv and not premier:
+                            self.val = nouv
+                        if nouv:
+                            premier = False
+                        nouv = {}
+                        continue
+                    if c[0] == "extended":
+                        continue
+                    try:
+                        nouv[c[0]] = {"mbps": (float(c[3]) + float(c[4])) / 1024.0, "busy": float(c[-1])}
+                    except (ValueError, IndexError):
+                        pass
+            except OSError:
+                time.sleep(5)
+
+
+def types_peripheriques():
+    """nom -> 'usb' | 'sd' | 'interne' | 'optique'"""
+    res, usb_bus, courant = {}, set(), None
+    for l in sh(["camcontrol", "devlist", "-v"], 6).splitlines():
+        if l.startswith("scbus"):
+            courant = "umass" in l
+        elif "(" in l and " at scbus" in l and courant is not None:
+            m = re.search(r"\(([^)]*)\)", l)
+            if m:
+                for n in m.group(1).split(","):
+                    if re.match(r"(da|cd)\d+$", n):
+                        res[n] = "usb" if courant else ("optique" if n.startswith("cd") else "interne")
+    for n in sysctl_str("kern.disks").split():
+        if n in res:
+            continue
+        if n.startswith("mmcsd"):
+            res[n] = "sd"
+        elif re.match(r"(ada|nvd|nda|vtbd|ad)\d+$", n):
+            res[n] = "interne"
+        elif n.startswith("da"):
+            res[n] = "interne"
+    return res
+
+
+def gpu_memoire():
+    """Type de mémoire graphique, quelle que soit la marque (via pou-couches) :
+    integree = partage la RAM du système ; dediee = VRAM propre ; virtuelle ; logiciel ; inconnue."""
+    try:
+        r = subprocess.run(["/usr/local/bin/pou-couches", "memgpu"], capture_output=True, text=True, timeout=25).stdout
+        return json.loads(r)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return {"type": "inconnue", "reserve_pct": 8}
+
+
+def reseau_lire():
+    """interface -> (octets reçus, octets émis, genre)"""
+    res = {}
+    for l in sh(["netstat", "-ibn"], 5).splitlines()[1:]:
+        c = l.split()
+        if len(c) < 11 or not c[2].startswith("<Link"):
+            continue
+        n = c[0].rstrip("*")
+        if n.startswith(("lo", "pflog", "enc", "bridge", "epair", "tap", "tun", "ng")):
+            continue
+        # colonnes : Name Mtu Network Address Ipkts Ierrs Idrop Ibytes Opkts Oerrs Obytes Coll
+        try:
+            ib, ob = int(c[-5]), int(c[-2])
+        except ValueError:
+            continue
+        genre = "wifi" if n.startswith("wlan") else ("usb" if n.startswith(("ue", "ipheth", "cdce", "ure", "urndis")) else "eth")
+        res[n] = (ib, ob, genre)
+    return res
+
+
+def cpu_lire():
+    c = sysctl_longs("kern.cp_time")
+    return c[:5] if len(c) >= 5 else [0, 0, 0, 0, 0]
+
+
+_SWAP = {"t": 0, "v": 0}
+
+
+def memoire_lire():
+    g = sysctl_int
+    tot = g("vm.stats.vm.v_page_count") or 1
+    libre = g("vm.stats.vm.v_free_count")
+    inactif = g("vm.stats.vm.v_inactive_count") + g("vm.stats.vm.v_laundry_count")
+    swap = _SWAP["v"]
+    if time.time() - _SWAP["t"] > 15:            # l'échange varie lentement : un « swapinfo » toutes les 15 s suffit
+        swap = 0
+        for l in sh(["swapinfo", "-k"], 4).splitlines()[1:]:
+            c = l.split()
+            if len(c) >= 5 and c[0] == "Total" and c[4].endswith("%"):
+                swap = int(c[4][:-1])
+            elif len(c) >= 5 and swap == 0 and c[4].endswith("%"):
+                swap = max(swap, int(c[4][:-1]))
+        _SWAP.update(t=time.time(), v=swap)
+    arc = sysctl_int("kstat.zfs.misc.arcstats.size", 0)
+    pagesz = g("hw.pagesize") or 4096
+    return {"libre_pct": 100.0 * libre / tot, "dispo_pct": 100.0 * (libre + inactif) / tot, "swap_pct": swap,
+            "arc": arc, "ram": tot * pagesz}
+
+
+# ----------------------------------------------------------------------------- décision (pure)
+class Decideur:
+    def __init__(self):
+        self.focus = "repos"
+        self.depuis = 0.0
+        self.actif = {}            # activité -> nombre de mesures consécutives au-dessus du seuil
+        self.faible = 0            # mesures consécutives sans activité pour le focus courant
+
+    @staticmethod
+    def scores(m):
+        s = {}
+        usb = max([d["mbps"] / 20.0 * 0.7 + d["busy"] / 100.0 * 0.5 for d in m["removables"]] or [0])
+        if m["removables"] and max(d["mbps"] for d in m["removables"]) < 0.3 and max(d["busy"] for d in m["removables"]) < 8:
+            usb = 0
+        s["usb"] = min(1.0, usb)
+        s["reseau"] = min(1.0, m["net_mbps"] / 8.0) if m["net_mbps"] > 0.15 else 0.0
+        di = max([d["mbps"] / 80.0 * 0.6 + d["busy"] / 100.0 * 0.6 for d in m["internes"]] or [0])
+        s["disque"] = min(1.0, di) if (max([d["busy"] for d in m["internes"]] or [0]) > 25 or max([d["mbps"] for d in m["internes"]] or [0]) > 12) else 0.0
+        s["calcul"] = min(1.0, max(0.0, (m["cpu"] - 70.0) / 30.0)) if m["cpu"] > 70 else 0.0
+        return s
+
+    def decider(self, m, maintenant, mode="auto"):
+        sc = self.scores(m)
+        for k, v in sc.items():                       # durée : l'usage doit être soutenu (anti-bruit)
+            self.actif[k] = self.actif.get(k, 0) + 1 if v > 0.12 else 0
+        candidats = {k: sc[k] * FOCUS_POIDS[k] for k in sc if self.actif.get(k, 0) >= 2}
+        meilleur = max(candidats, key=candidats.get) if candidats else None
+        if mode == "max":
+            self.focus = "calcul"; self.depuis = maintenant
+        elif mode == "eco":
+            self.focus = "repos"; self.depuis = maintenant
+        else:
+            courant = self.focus
+            if courant != "repos" and sc.get(courant, 0) <= 0.08:
+                self.faible += 1
+            else:
+                self.faible = 0
+            if courant == "repos":
+                if meilleur:
+                    self.focus, self.depuis = meilleur, maintenant
+            elif meilleur and meilleur != courant and maintenant - self.depuis >= 4 and \
+                    candidats[meilleur] > 1.25 * max(candidats.get(courant, 0), 0.01):
+                self.focus, self.depuis = meilleur, maintenant           # la priorité change d'usage
+            elif self.faible >= 4 and maintenant - self.depuis >= 4:      # plus d'usage réel : retour au repos / autre usage
+                self.focus, self.depuis = (meilleur or "repos"), maintenant
+                self.faible = 0
+        gres = m.get("gpu", {}).get("reserve_pct", 0)
+        if gres and m["mem"]["dispo_pct"] < gres + 4:       # la mémoire graphique ne doit jamais être affamée
+            m = dict(m, mem=dict(m["mem"], dispo_pct=min(m["mem"]["dispo_pct"], 11.0)))
+        pression = "critique" if (m["mem"]["dispo_pct"] < 5 or m["mem"]["swap_pct"] > 60) else \
+                   "haute" if (m["mem"]["dispo_pct"] < 12 or m["mem"]["swap_pct"] > 25) else "normale"
+        mat = materiel()
+        lent = any(mat["disques"].get(x["nom"], {}).get("type", "hdd") not in ("ssd", "nvme") for x in m["internes"]
+                   if x["busy"] > 25 or x["mbps"] > 12) if m["internes"] else True
+        return {"ram_classe": mat.get("ram_classe", ""), "disque_lent": lent, "gpu_reserve": gres, "focus": self.focus, "scores": {k: round(v, 2) for k, v in sc.items()}, "pression": pression,
+                "audio": bool(m["audio"]), "cpu": m["cpu"], "net_mbps": m.get("net_mbps", 0.0),
+                "externe": bool(m.get("removables")), "externe_actif": any(x["busy"] > 10 or x["mbps"] > 2 for x in m.get("removables", [])),
+                "interne_actif": any(x["busy"] > 25 or x["mbps"] > 12 for x in m["internes"])}
+
+
+def plan(d, secteur, mode, boot):
+    """Réglages à appliquer pour une décision. Pure et testable."""
+    focus = d["focus"]
+    # fréquence
+    if boot or mode == "max":
+        freq = ("maximum", "maximum", "maximum")
+    elif mode == "eco":
+        freq = ("adaptive", "minimum", "minimum")
+    elif focus in ("usb", "calcul"):
+        freq = ("maximum", "hiadaptive", "hiadaptive")
+    elif focus in ("reseau", "disque"):
+        freq = ("hiadaptive", "hiadaptive", "hiadaptive")
+    else:
+        freq = ("hiadaptive", "adaptive", "adaptive")
+    if d["audio"] and freq[1] in ("minimum", "adaptive") and mode != "eco":
+        freq = (freq[0], "hiadaptive", "hiadaptive")             # pas de coupure audio sur batterie
+    sysctls = bouteilles(d, boot)      # Flacon : une bouteille de tampon par usage ; le reste revient à l'origine
+    fond = boot or focus in ("usb", "reseau", "disque") or d["pression"] != "normale"
+    # Préférence énergie/performance (0 = performance, 100 = économie) : maximale au démarrage et en mode max,
+    # réactive sur secteur, économe sur batterie, intermédiaire quand un usage exigeant est en cours.
+    if boot or mode == "max":
+        epp = 0
+    elif mode == "eco":
+        epp = 80
+    elif focus != "repos":
+        epp = 15 if secteur else 40
+    else:
+        epp = 30 if secteur else 60
+    # powerd regarde la charge toutes les 250 ms par défaut ; sur secteur, toutes les 100 ms : ouvrir un menu ou une
+    # fenêtre fait monter la fréquence 2,5 fois plus vite (sur batterie, rythme normal).
+    sonde = 100 if (secteur and mode != "eco") else 250
+    return {"freq": freq, "sonde": sonde, "epp": epp, "sysctl": sysctls, "arriere_plan": fond,
+            "baloo_pause": d["pression"] == "critique",
+            "arc_pct": max(10, ({"normale": 40, "haute": 25, "critique": 12} if d.get("ram_classe") in ("tres_petite", "petite", "moyenne")
+                                else {"normale": 55, "haute": 35, "critique": 18})[d["pression"]] - int(d.get("gpu_reserve", 0))),
+            "priorite_support": focus == "usb", "audio": d["audio"]}
+
+
+# ----------------------------------------------------------------------------- Flacon : bouteilles de tampons
+# Une « bouteille » séparée par usage (vidéo, audio, réseau/internet, disques internes, supports externes), chacune
+# dimensionnée selon la RAM, la pression mémoire, la charge et l'activité réelle mesurée. Seules des surcharges sont
+# posées ; une clé absente du noyau (i386 / FreeBSD 14) est ignorée ; sans activité, la valeur d'origine revient.
+RAM_FACT = {"tres_petite": 0.25, "petite": 0.5, "moyenne": 1.0, "grande": 2.0, "tres_grande": 2.0}
+
+def _si(sysctls, k, v):
+    if sysctl_existe(k):
+        sysctls[k] = str(int(v))
+
+def bouteilles(d, boot):
+    b = {}
+    f = RAM_FACT.get(d.get("ram_classe", ""), 1.0)
+    pr = d.get("pression", "normale")
+    if pr == "critique":
+        f = min(f, 0.25)
+    elif pr == "haute":
+        f = min(f, 0.5)
+    cpu = d.get("cpu", 0.0)
+    # 1) AUDIO : faible latence quand le processeur est libre ; tampon plus large dès que la charge monte (pas de craquement)
+    if d.get("audio"):
+        _si(b, "hw.snd.latency", 2 if cpu < 50 and pr == "normale" else 4 if cpu < 85 else 6)
+    # 2) RÉSEAU / INTERNET : fenêtres TCP proportionnelles au débit réel et à la RAM (autoréglage du noyau gardé)
+    mb = d.get("net_mbps", 0.0)
+    if mb > 0.5 or d.get("focus") == "reseau":
+        tcp = int((4 if mb < 5 else 8 if mb < 40 else 16) * f * 1048576)
+        tcp = max(2097152, min(tcp, 33554432))
+        _si(b, "kern.ipc.maxsockbuf", max(8388608, tcp * 2))
+        _si(b, "net.inet.tcp.recvbuf_max", tcp)
+        _si(b, "net.inet.tcp.sendbuf_max", tcp)
+    # 3) DISQUES INTERNES et 4) SUPPORTS EXTERNES : lecture anticipée et file d'écriture séparées par type de support
+    ext, intr = d.get("externe_actif"), d.get("interne_actif")
+    if ext or d.get("focus") == "usb":
+        _si(b, "vfs.read_max", 256)                       # clé USB / carte SD : gros blocs, moins d'allers-retours
+        _si(b, "vfs.hirunningspace", int(4 * 1048576 * max(f, 0.5)))   # file d'écriture courte : pas de gel à la copie
+        _si(b, "vfs.lorunningspace", int(2 * 1048576 * max(f, 0.5)))
+    elif intr or d.get("focus") == "disque" or boot:
+        if d.get("disque_lent", True):
+            _si(b, "vfs.read_max", 256)                   # disque dur : lecture anticipée élargie
+        else:
+            _si(b, "vfs.read_max", 128)                   # SSD / NVMe : accès quasi instantané
+        _si(b, "vfs.hirunningspace", int(16 * 1048576 * f))
+        _si(b, "vfs.lorunningspace", int(8 * 1048576 * f))
+    # 5) VIDÉO : la mémoire graphique est protégée par la réserve GPU (gpu_reserve -> arc_pct et pression) ; le
+    #    serveur graphique et le compositeur gardent la priorité interactive (NICE) : pas de saccade sous charge.
+    return b
+
+
+# ----------------------------------------------------------------------------- application
+class Applicateur:
+    def __init__(self):
+        self.sysctl = {}
+        self.originaux = {}
+        self.freq = None
+        self.freq_t = 0
+        self.arc_pct = None
+        self.pausee = False
+        self.derniere_prio = 0
+        self.niv = {}
+        self.epp = None
+
+    SURS = ("vfs.read_max", "net.inet.tcp.recvbuf_max", "net.inet.tcp.sendbuf_max", "kern.ipc.maxsockbuf",
+            "hw.snd.latency", "vfs.hirunningspace", "vfs.lorunningspace")
+
+    def regler_sysctl(self, valeurs):
+        # clés non demandées : retour à la valeur d'origine (lue avant le premier changement)
+        valeurs = dict(valeurs)
+        for k in self.SURS:
+            if k not in valeurs and k in self.originaux and self.originaux[k]:
+                valeurs[k] = self.originaux[k]
+        for k, v in valeurs.items():
+            if self.sysctl.get(k) == v:
+                continue
+            if k not in self.originaux:
+                self.originaux[k] = sysctl_get(k)
+            if subprocess.run(["sysctl", "%s=%s" % (k, v)], capture_output=True).returncode == 0:
+                self.sysctl[k] = v
+
+    def regler_freq(self, f, maintenant, sonde=250):
+        cle = (f, sonde)
+        if cle == self.freq or maintenant - self.freq_t < 15:
+            return
+        if not PROC.actif("powerd"):
+            self.freq = cle; return                    # machine virtuelle / sans powerd
+        f = cle
+        flags = "-a %s -b %s -n %s -p %d" % (f[0] + (f[1],))
+        subprocess.run(["sysrc", "-f", "/etc/rc.conf.d/powerd", "powerd_flags=" + flags], capture_output=True)
+        subprocess.run(["service", "powerd", "onerestart"], capture_output=True)
+        self.freq, self.freq_t = f, maintenant
+
+    def pids(self, noms):
+        PROC.maj(time.time())
+        return PROC.pids(noms)
+
+    def nice(self, valeur, pids):
+        """Priorité ABSOLUE, appliquée une seule fois par processus. (Avant : « renice -n » toutes les 5 s, qui AJOUTE
+        la valeur à chaque fois sous FreeBSD : le bureau finissait à -20 et l'arrière-plan bloqué à +20 pour toujours.)"""
+        a = [x for x in pids if self.niv.get(x) != valeur]
+        if a:
+            subprocess.run(["renice", str(valeur), "-p"] + [str(x) for x in a], capture_output=True)
+            for x in a:
+                self.niv[x] = valeur
+
+    def priorites(self, p, support, maintenant):
+        if maintenant - self.derniere_prio < 5:
+            return
+        self.derniere_prio = maintenant
+        PROC.maj(maintenant)
+        vivants = set(PROC.args)
+        self.niv = {k: v for k, v in self.niv.items() if k in vivants}
+        self.nice(NICE["interactif"], PROC.pids(INTERACTIF))
+        if p["audio"]:
+            self.nice(NICE["audio"], PROC.pids(AUDIO))
+        self.nice(NICE["fond"] if p["arriere_plan"] else NICE["fond_doux"], PROC.pids(ARRIERE_PLAN))
+        # Canivete (programmes Windows via Wine) : le serveur Wine sert toutes les fenêtres du programme ; prioritaire,
+        # il rend les programmes Windows nettement plus fluides.
+        self.nice(NICE["interactif"], PROC.pids(CANIVETE))
+        if support:
+            pts = [d.split()[-1] for d in sh(["df", "-k"], 4).splitlines()[1:] if d.split() and d.split()[-1].startswith(("/media/", "/mnt/", "/run/media/"))]
+            for pt in pts:
+                ids = {l.split()[2] for l in sh(["fstat", "-f", pt], 5).splitlines()[1:] if len(l.split()) > 2}
+                ids = [i for i in ids if i.isdigit()]
+                if ids:
+                    self.nice(NICE["support"], [int(i) for i in ids])
+        if p["baloo_pause"] and not self.pausee:
+            for x in self.pids(("baloo_file", "baloo_file_extractor")):
+                os.kill(x, signal.SIGSTOP)
+            self.pausee = True
+        elif not p["baloo_pause"] and self.pausee:
+            for x in self.pids(("baloo_file", "baloo_file_extractor")):
+                os.kill(x, signal.SIGCONT)
+            self.pausee = False
+
+    def regler_arc(self, pct, ram):
+        if self.arc_pct == pct or not ram or not sysctl_get("vfs.zfs.arc.max"):
+            return
+        if subprocess.run(["sysctl", "vfs.zfs.arc.max=%d" % int(ram * pct / 100)], capture_output=True).returncode == 0:
+            self.arc_pct = pct
+
+    def tout(self, p, ram, support, maintenant):
+        self.regler_freq(p["freq"], maintenant, p.get("sonde", 250))
+        if p.get("epp") != self.epp:
+            regler_epp(p["epp"]); self.epp = p["epp"]
+        self.regler_sysctl(p["sysctl"])
+        self.regler_arc(p["arc_pct"], ram)
+        self.priorites(p, support, maintenant)
+
+    def restaurer(self):
+        self.regler_sysctl({})
+        if self.pausee:
+            for x in self.pids(("baloo_file", "baloo_file_extractor")):
+                try:
+                    os.kill(x, signal.SIGCONT)
+                except OSError:
+                    pass
+
+
+# ----------------------------------------------------------------------------- boucle
+def mode_lire():
+    try:
+        m = open(CONF).read().strip().split("=")[-1]
+        return m if m in ("auto", "max", "eco", "off") else "auto"
+    except OSError:
+        return "auto"
+
+
+def secteur():
+    v = sysctl_get("hw.acpi.acline")
+    return v != "0"
+
+
+class Mesureur:
+    def __init__(self):
+        self.d = Disques(); self.d.start()
+        self.cpu0 = cpu_lire(); self.net0 = reseau_lire(); self.t0 = time.time()
+        self.mem = memoire_lire(); self.mem_t = 0
+        self.types = types_peripheriques(); self.types_t = time.time(); self.disques = sysctl_str("kern.disks")
+        # mémoire graphique : mesurée en arrière-plan (pou-couches peut prendre plusieurs secondes) pour ne pas retarder
+        # la pleine puissance du démarrage
+        self.gpu = {"type": "inconnue", "reserve_pct": 8}
+        threading.Thread(target=lambda: setattr(self, "gpu", gpu_memoire()), daemon=True).start()
+
+    def mesurer(self):
+        t = time.time(); dt = max(t - self.t0, 0.2)
+        c = cpu_lire(); delta = [a - b for a, b in zip(c, self.cpu0)]
+        tot = sum(delta) or 1
+        cpu = 100.0 * (tot - delta[4]) / tot
+        n = reseau_lire(); mb = 0.0; genre = ""
+        for k, (ib, ob, g) in n.items():
+            if k in self.net0:
+                v = ((ib - self.net0[k][0]) + (ob - self.net0[k][1])) / dt / 1048576.0
+                if v > mb:
+                    mb, genre = v, g
+        self.cpu0, self.net0, self.t0 = c, n, t
+        dq = sysctl_str("kern.disks")            # « camcontrol » seulement quand un support apparaît ou disparaît
+        if dq != self.disques or t - self.types_t > 120:
+            self.types, self.types_t, self.disques = types_peripheriques(), t, dq
+        rem, intr = [], []
+        for nom, v in dict(self.d.val).items():
+            ty = self.types.get(nom)
+            if ty in ("usb", "sd"):
+                rem.append(dict(v, nom=nom, genre=ty))
+            elif ty == "interne":
+                intr.append(dict(v, nom=nom))
+        if t - self.mem_t > 4:
+            self.mem, self.mem_t = memoire_lire(), t
+        PROC.maj(t)
+        audio = PROC.actif("virtual_oss")
+        return {"gpu": self.gpu, "cpu": cpu, "net_mbps": mb, "net_genre": genre, "removables": rem, "internes": intr, "mem": self.mem, "audio": audio}
+
+
+def publier(m, d, p, mode, boot, phase, appris=None):
+    etat = {"horodatage": int(time.time()), "phase": phase, "mode": mode, "focus": d["focus"], "scores": d["scores"],
+            "pression": d["pression"], "audio": d["audio"], "cpu": round(m["cpu"], 1),
+            "memoire_libre": round(m["mem"]["dispo_pct"], 1), "swap": m["mem"]["swap_pct"],
+            "reseau_mbps": round(m["net_mbps"], 2), "reseau_genre": m["net_genre"],
+            "supports": [{"nom": x["nom"], "type": x["genre"], "mbps": round(x["mbps"], 2), "occupe": x["busy"]} for x in m["removables"]],
+            "internes": [{"nom": x["nom"], "mbps": round(x["mbps"], 2), "occupe": x["busy"]} for x in m["internes"]],
+            "gpu": m.get("gpu", {}), "arc_pct": p["arc_pct"], "frequence": " ".join(p["freq"]), "arrière_plan": p["arriere_plan"],
+            "epp": p.get("epp"), "sonde_ms": p.get("sonde"), "appris": appris or {}, "materiel": materiel()}
+    try:
+        tmp = ETAT + ".tmp"
+        open(tmp, "w").write(json.dumps(etat, ensure_ascii=False)); os.rename(tmp, ETAT)
+        os.chmod(ETAT, 0o644)
+    except OSError:
+        pass
+    return etat
+
+
+# ----------------------------------------------------------------------------- apprentissage
+SANS_APPRENDRE = set(INTERACTIF) | set(AUDIO) | set(ARRIERE_PLAN) | set(CANIVETE) | {
+    "python3.12", "python3", "python", "sh", "bash", "zsh", "csh", "tcsh", "dbus-daemon", "dbus-launch", "daemon", "iostat",
+    "sddm", "lightdm", "doas", "sudo", "cat", "sleep", "find", "awk", "sed", "grep", "ps", "kded6", "ksmserver", "kactivitymanagerd",
+    "kglobalacceld", "xdg-desktop-portal", "xdg-desktop-portal-kde", "polkit-kde-authentication-agent-1", "xfsettingsd",
+    "xfconfd", "at-spi-bus-launcher", "at-spi2-registryd", "gvfsd", "ssh-agent", "gpg-agent", "pou-reseau", "baloorunner"}
+
+
+class Apprentissage:
+    """Ce que pouOS apprend d'un démarrage à l'autre (système installé, ou Live avec stockage persistant) :
+      • la durée réelle du démarrage de CETTE machine : la pleine puissance dure exactement le temps nécessaire
+        (vieux PC lent : plus longtemps ; machine rapide : retour plus tôt au mode dynamique et au silence) ;
+      • les applications que l'utilisateur ouvre le plus souvent : une fois le bureau prêt et la machine au repos,
+        leurs fichiers sont pré-lus en priorité minimale (le premier lancement est alors aussi rapide qu'un second),
+        dans la limite de la mémoire libre et seulement si la machine en a assez."""
+    def __init__(self):
+        try:
+            self.d = json.load(open(APPRIS))
+        except (OSError, ValueError):
+            self.d = {}
+        self.d.setdefault("boot_s", []); self.d.setdefault("apps", {})
+        self.t_obs = 0; self.t_sauve = time.time(); self.vu = set(); self.precharge = False
+
+    def limite_boot(self):
+        b = sorted(self.d["boot_s"])
+        if not b:
+            return 360
+        return int(min(600, max(90, b[len(b) // 2] * 1.6 + 20)))
+
+    def noter_boot(self, duree):
+        self.d["boot_s"] = (self.d["boot_s"] + [round(duree)])[-7:]
+        self.sauver(force=True)
+
+    def observer(self, maintenant):
+        if maintenant - self.t_obs < 60:
+            return
+        self.t_obs = maintenant
+        PROC.maj(maintenant)
+        vus = {}
+        for pid, a in PROC.args.items():
+            if not a or a.startswith("["):
+                continue
+            exe = a.split()[0]
+            nom = os.path.basename(exe)
+            if nom in SANS_APPRENDRE or nom.startswith(("pou-", "pou_", "kworker")) or not exe.startswith("/usr/local/"):
+                continue
+            vus[nom] = exe
+        apps = self.d["apps"]
+        for nom, exe in vus.items():
+            e = apps.setdefault(nom, {"n": 0, "exe": exe})
+            if nom not in self.vu:                      # compte une fois par session : « ouvert dans N sessions »
+                e["n"] += 1; self.vu.add(nom)
+            e["exe"] = exe; e["vu"] = int(maintenant)
+        if len(apps) > 60:                              # mémoire courte : on garde les 60 plus utilisées
+            for k in sorted(apps, key=lambda k: (apps[k]["n"], apps[k].get("vu", 0)))[:len(apps) - 60]:
+                apps.pop(k, None)
+        self.sauver()
+
+    def sauver(self, force=False):
+        if not force and time.time() - self.t_sauve < 300:
+            return
+        self.t_sauve = time.time()
+        try:
+            os.makedirs(os.path.dirname(APPRIS), exist_ok=True)
+            tmp = APPRIS + ".tmp"
+            open(tmp, "w").write(json.dumps(self.d, ensure_ascii=False)); os.rename(tmp, APPRIS)
+        except OSError:
+            pass
+
+    @staticmethod
+    def dossier(exe):
+        """Répertoire de l'application (ex. /usr/local/lib/firefox, /usr/local/lib/libreoffice) ou le seul exécutable."""
+        try:
+            r = os.path.realpath(exe)
+        except OSError:
+            return None
+        m = re.match(r"(/usr/local/(?:lib|libexec|share)/[^/]+)/", r)
+        return m.group(1) if m else (r if os.path.isfile(r) else None)
+
+    def resume(self):
+        apps = sorted(self.d["apps"].items(), key=lambda kv: -kv[1]["n"])
+        return {"boot_s": self.d["boot_s"][-1] if self.d["boot_s"] else None, "limite_s": self.limite_boot(),
+                "demarrages": len(self.d["boot_s"]), "apps": [k for k, v in apps[:5] if v["n"] >= 3],
+                "precharge": not os.path.exists(SANS_PRECHARGE), "precharge_fait": self.precharge}
+
+    def precharger(self, mem):
+        """Pré-lecture des applications habituelles (une fois par démarrage)."""
+        if self.precharge:
+            return
+        self.precharge = True
+        if os.path.exists(SANS_PRECHARGE):
+            return
+        ram = mem.get("ram", 0)
+        if ram < (3 << 30) or mem.get("dispo_pct", 0) < 40:
+            return                                      # petite mémoire : on ne prend pas de place à l'utilisateur
+        budget = int(ram * mem["dispo_pct"] / 100 * 0.25)
+        top = sorted(self.d["apps"].values(), key=lambda e: -e["n"])
+        chemins, total = [], 0
+        for e in top[:8]:
+            if e["n"] < 3:
+                break
+            d = self.dossier(e["exe"])
+            if not d or d in chemins:
+                continue
+            taille = 0
+            for r, _, fs in (os.walk(d) if os.path.isdir(d) else [(os.path.dirname(d), [], [os.path.basename(d)])]):
+                for f in fs:
+                    try:
+                        taille += os.lstat(os.path.join(r, f)).st_size
+                    except OSError:
+                        pass
+            if total + taille > budget:
+                continue
+            chemins.append(d); total += taille
+        for d in chemins:
+            subprocess.Popen(["nice", "-n", "20", "find", d, "-type", "f", "-exec", "cat", "{}", "+"],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def demon():
+    me, de, ap, ai = Mesureur(), Decideur(), Applicateur(), Apprentissage()
+    debut = time.time(); boot = True; calme = 0; repos = 0; d = {"focus": "repos"}
+    limite = ai.limite_boot()
+    stop = []
+    signal.signal(signal.SIGTERM, lambda *a: stop.append(1))
+    signal.signal(signal.SIGHUP, lambda *a: None)
+    regler_epp(0); regler_veille_cpu("C1")         # pleine puissance confirmée (pou_turbo l'a déjà demandée très tôt)
+    time.sleep(1.2)
+    while not stop:
+        mode = mode_lire()
+        if mode == "off":
+            ap.restaurer()
+            if ap.freq != "off":                    # gouverneur désactivé : profil standard du système (pas de pleine puissance figée)
+                regler_veille_cpu("Cmax"); regler_epp(50)
+                if PROC.actif("powerd") or (PROC.maj(time.time(), 0) or PROC.actif("powerd")):
+                    subprocess.run(["sysrc", "-f", "/etc/rc.conf.d/powerd", "powerd_flags=-a hiadaptive -b adaptive"], capture_output=True)
+                    subprocess.run(["service", "powerd", "onerestart"], capture_output=True)
+            ap.freq = "off"; ap.epp = None
+            time.sleep(5); continue
+        m = me.mesurer(); now = time.time()
+        if boot:
+            calme = calme + 1 if m["cpu"] < 25 else 0
+            fini = os.path.exists(PRET) and calme >= 10
+            if fini or now - debut > limite:
+                boot = False
+                if fini:
+                    ai.noter_boot(now - debut)
+                # fin du démarrage : les états de veille du processeur reviennent (économie quand rien ne se passe)
+                regler_veille_cpu("Cmax")
+        else:
+            ai.observer(now)
+            repos = repos + 1 if (m["cpu"] < 15 and d["focus"] == "repos") else 0
+            if repos >= 10 and now - debut > limite:
+                ai.precharger(m["mem"])
+        d = de.decider(m, now, mode)
+        p = plan(d, secteur(), mode, boot)
+        ap.tout(p, m["mem"]["ram"], p["priorite_support"], now)
+        publier(m, d, p, mode, boot, "demarrage" if boot else "dynamique", ai.resume())
+        time.sleep(1.0 if (boot or d["focus"] != "repos") else 3.0)
+    ai.sauver(force=True)
+    ap.restaurer()
+
+
+def main(a):
+    c = a[1] if len(a) > 1 else "demon"
+    if c == "once":
+        me, de = Mesureur(), Decideur()
+        time.sleep(3.2)
+        for _ in range(3):
+            m = me.mesurer(); d = de.decider(m, time.time(), "auto"); time.sleep(1)
+        p = plan(d, secteur(), "auto", False)
+        print(json.dumps({"mesure": m, "decision": d, "plan": p}, ensure_ascii=False, default=str, indent=1))
+    elif c == "mode" and len(a) > 2 and a[2] in ("auto", "max", "eco", "off"):
+        os.makedirs(os.path.dirname(CONF), exist_ok=True)
+        open(CONF, "w").write("mode=%s\n" % a[2]); print("ok")
+    elif c == "precharge" and len(a) > 2 and a[2] in ("on", "off"):
+        os.makedirs(os.path.dirname(SANS_PRECHARGE), exist_ok=True)
+        if a[2] == "off":
+            open(SANS_PRECHARGE, "w").close()
+        elif os.path.exists(SANS_PRECHARGE):
+            os.remove(SANS_PRECHARGE)
+        print("ok")
+    elif c == "oublier":
+        # efface ce qui a été appris (durée de démarrage, applications) ; pris en compte au prochain démarrage
+        for f in (APPRIS, APPRIS + ".tmp"):
+            if os.path.exists(f):
+                os.remove(f)
+        print("ok")
+    elif c == "appris":
+        print(json.dumps(Apprentissage().resume(), ensure_ascii=False))
+    elif c == "etat":
+        print(open(ETAT).read() if os.path.exists(ETAT) else "{}")
+    elif c == "demon":
+        demon()
+    else:
+        print(__doc__); return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

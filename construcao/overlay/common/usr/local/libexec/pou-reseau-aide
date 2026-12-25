@@ -1,0 +1,1247 @@
+#!/usr/local/bin/python3.12
+"""pouOS — opérations privilégiées Wi-Fi / Bluetooth / son (lancé via doas).
+
+Utilisé par « Réglages Système » (pou-reglages), le menu Réseau (pou-reseau),
+le démon de branchement à chaud (rc.d/pou_hotplug) et pou-detect.
+Toutes les sorties sont du texte simple ou du JSON, jamais de décoration.
+
+  auto                    un passage de détection : pilotes, wlan0, Bluetooth, son
+  wifi-preparer           crée wlan0, pays, wpa_supplicant, DHCP (idempotent)
+  wifi-on | wifi-off      allume / éteint le Wi-Fi
+  wifi-scan               lance une recherche de réseaux
+  wifi-liste              JSON : réseaux visibles
+  wifi-etat               JSON : état de la connexion (IP, passerelle, DNS…)
+  wifi-connus             JSON : réseaux mémorisés
+  wifi-rejoindre SSID [--cache] [--identite X] [--mode psk|ouvert|wep|eap]
+                          mot de passe sur l'entrée standard
+  wifi-choisir SSID | wifi-oublier SSID | wifi-auto SSID on|off | wifi-deconnecter | wifi-dhcp
+  wifi-diag               texte : ce que le système voit comme matériel Wi-Fi
+  bt-etat                 JSON : adaptateur (présent, adresse, allumé)
+  bt-on | bt-off
+  bt-chercher             JSON : appareils à proximité
+  bt-connus               JSON : appareils associés (et connectés ou non)
+  bt-associer ADR NOM TYPE   TYPE = clavier|souris|manette|audio|autre
+  bt-connecter ADR | bt-deconnecter ADR | bt-oublier ADR
+  bt-diag                 texte : adaptateurs Bluetooth vus par le système
+  usb-partage             « interface|adresse » des partages de connexion USB
+"""
+import binascii, hashlib, json, os, re, subprocess, sys, time
+
+WLAN = "wlan0"
+CONF = "/etc/wpa_supplicant.conf"
+BTDIR = "/etc/bluetooth"
+BTJSON = BTDIR + "/pou-appareils.json"
+JOURNAL = "/var/log/pou-reseau.log"
+
+PILOTES_WIFI = ["if_iwlwifi", "if_iwx", "if_iwm", "if_iwn", "if_rtw88", "if_rtw89", "if_rtwn_pci",
+                "if_rtwn_usb", "if_ath_pci", "if_bwn_pci", "if_bwn", "if_bwi", "if_mtw", "if_run",
+                "if_rum", "if_ural", "if_rsu", "if_zyd", "if_otus", "if_wpi", "if_urtw", "if_upgt",
+                "if_uath"]
+PAYS = {"fr": "FR", "ptbr": "BR", "pt": "PT", "es": "ES", "it": "IT", "de": "DE", "pl": "PL",
+        "ja": "JP", "en": "US"}
+
+
+def log(msg):
+    try:
+        with open(JOURNAL, "a") as f:
+            f.write("%s %s\n" % (time.strftime("%H:%M:%S"), msg))
+    except OSError:
+        pass
+
+
+def run(cmd, timeout=15, inp=None):
+    try:
+        r = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, input=inp)
+        return (r.stdout or "") + ("" if r.returncode == 0 else (r.stderr or ""))
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def ok(cmd, timeout=15):
+    try:
+        return subprocess.run(cmd, capture_output=True, timeout=timeout).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def bg(cmd):
+    try:
+        subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        pass
+
+
+def decode_ssid(s):
+    """wpa_cli écrit les octets non ASCII du SSID en \\xNN : on recompose l'UTF-8."""
+    if "\\x" not in s:
+        return s
+    b = bytearray()
+    i = 0
+    while i < len(s):
+        if s.startswith("\\x", i) and i + 4 <= len(s):
+            try:
+                b.append(int(s[i + 2:i + 4], 16)); i += 4; continue
+            except ValueError:
+                pass
+        b.extend(s[i].encode("utf-8")); i += 1
+    return b.decode("utf-8", "replace")
+
+
+def wpa(*args):
+    return run(["wpa_cli", "-i", WLAN] + [str(a) for a in args], 10).strip()
+
+
+def langue():
+    for f in ("/var/run/pou-langue",):
+        try:
+            return open(f).read().strip()
+        except OSError:
+            pass
+    return (run(["kenv", "-q", "pou.lang"]).strip() or "en")
+
+
+# =========================================================================== Wi-Fi
+def carte():
+    return (run(["sysctl", "-n", "net.wlan.devices"]).split() or [""])[0]
+
+
+def pci_wifi():
+    """Lignes pciconf des cartes qui ressemblent à du Wi-Fi."""
+    sortie = run(["pciconf", "-lv"])
+    res, bloc = [], []
+    for l in sortie.splitlines() + ["x@"]:
+        if re.match(r"^\S+@pci", l) and bloc:
+            t = " ".join(bloc)
+            if "class=0x0280" in t or re.search(r"Wireless|WLAN|802\.11|Wi-?Fi|Centrino|Network Controller", t, re.I):
+                res.append(t)
+            bloc = []
+        bloc.append(l.strip())
+    return res
+
+
+def usb_wifi():
+    return [l for l in run(["usbconfig", "list"]).splitlines()
+            if re.search(r"802\.11|WLAN|Wireless|Wi-?Fi|RTL81|RT[0-9]{4}|MT76|AR9|Atheros|Ralink|Realtek", l, re.I)]
+
+
+def charger_pilotes():
+    """Charge tous les pilotes Wi-Fi tant qu'aucune carte n'est reconnue (une fois par démarrage)."""
+    if os.path.exists("/var/run/pou-wifi-pilotes"):
+        return bool(carte())
+    open("/var/run/pou-wifi-pilotes", "w").close()
+    for m in run(["devmatch"]).split():
+        ok(["kldload", "-n", m])
+    for _ in range(4):
+        if carte():
+            return True
+        time.sleep(0.5)
+    if not (pci_wifi() or usb_wifi()):
+        return False
+    for m in PILOTES_WIFI:
+        ok(["kldload", "-n", m])
+        for _ in range(6):
+            if carte():
+                log("pilote retenu : " + m)
+                return True
+            time.sleep(0.5)
+    return bool(carte())
+
+
+def conf_wpa():
+    try:
+        t = open(CONF).read()
+    except OSError:
+        t = ""
+    if "ctrl_interface=" not in t:
+        t = ("ctrl_interface=DIR=/var/run/wpa_supplicant GROUP=operator\nupdate_config=1\n"
+             "ap_scan=1\n" + t)
+    for cle, val in (("fast_reauth", "1"), ("bgscan", '"simple:30:-70:300"'), ("p2p_disabled", "1"),
+                     ("okc", "1")):
+        if not re.search(r"^%s=" % cle, t, re.M):
+            t = re.sub(r"(ap_scan=1\n)", r"\1%s=%s\n" % (cle, val), t, count=1)
+    pays = PAYS.get(langue(), "US")
+    if not re.search(r"^country=", t, re.M):
+        t = re.sub(r"(ap_scan=1\n)", r"\1country=%s\n" % pays, t, count=1) if "ap_scan=1" in t \
+            else t + "country=%s\n" % pays
+    with open(CONF, "w") as f:
+        f.write(t)
+    os.chmod(CONF, 0o600)
+
+
+def wifi_preparer():
+    conf_wpa()
+    c = carte()
+    if not c:
+        if not charger_pilotes():
+            return "aucune-carte"
+        c = carte()
+        if not c:
+            return "aucune-carte"
+    if not ok(["ifconfig", WLAN]):
+        ok(["ifconfig", WLAN, "create", "wlandev", c], 20)
+        if not ok(["ifconfig", WLAN]):
+            log("création de wlan0 impossible sur " + c)
+            return "echec-wlan"
+    ifc = run(["ifconfig", WLAN])
+    pays = PAYS.get(langue(), "US")
+    if "country " + pays not in ifc:
+        ok(["ifconfig", WLAN, "country", pays])
+    if "UP" not in ifc.split("\n")[0]:
+        ok(["ifconfig", WLAN, "up"], 30)
+    if "powersave" in ifc and "-powersave" not in ifc and "powersave OFF" not in ifc:
+        ok(["ifconfig", WLAN, "-powersave"])
+    if not os.path.exists("/var/run/pou-wifi-depuis"):
+        try:
+            open("/var/run/pou-wifi-depuis", "w").write(str(int(time.time())))
+        except OSError:
+            pass
+    # wpa_supplicant : socket de contrôle présent et processus vivant ?
+    vivant = ok(["pgrep", "-f", "wpa_supplicant.*" + WLAN])
+    if vivant and not os.path.exists("/var/run/wpa_supplicant/" + WLAN):
+        ok(["pkill", "-f", "wpa_supplicant.*" + WLAN])
+        time.sleep(0.5)
+        vivant = False
+    if not vivant:
+        try:
+            os.remove("/var/run/wpa_supplicant/" + WLAN)
+        except OSError:
+            pass
+        ok(["wpa_supplicant", "-B", "-i", WLAN, "-c", CONF, "-s"], 20)
+        for _ in range(20):
+            if os.path.exists("/var/run/wpa_supplicant/" + WLAN):
+                break
+            time.sleep(0.25)
+    if not ok(["pgrep", "-f", "dhclient.*" + WLAN]):
+        bg(["dhclient", WLAN])
+    return "pret"
+
+
+def wifi_on():
+    try:
+        os.remove("/var/run/pou-wifi-off")
+    except OSError:
+        pass
+    r = wifi_preparer()
+    if r == "pret":
+        ok(["ifconfig", WLAN, "up"], 30)
+        wpa("reconnect")
+    return r
+
+
+def wifi_off():
+    open("/var/run/pou-wifi-off", "w").close()
+    ok(["ifconfig", WLAN, "down"])
+    try:
+        os.remove("/var/run/pou-wifi-depuis")
+    except OSError:
+        pass
+    return "ok"
+
+
+def pct(sig):
+    try:
+        s = int(sig)
+    except ValueError:
+        return 0
+    if s < 0:
+        return max(0, min(100, 2 * (s + 100)))
+    return max(0, min(100, s))
+
+
+def connus():
+    res = []
+    for l in wpa("list_networks").splitlines()[1:]:
+        p = l.split("\t")
+        if len(p) >= 2:
+            res.append({"id": p[0], "ssid": decode_ssid(p[1]), "actuel": "[CURRENT]" in l,
+                        "auto": "[DISABLED]" not in l})
+    return res
+
+
+def wifi_liste():
+    cs = {c["ssid"]: c for c in connus()}
+    vus = {}
+    for l in wpa("scan_results").splitlines()[1:]:
+        p = l.split("\t")
+        if len(p) < 5:
+            continue
+        ssid = decode_ssid(p[4]) if p[4] else ""
+        if not ssid or ssid.startswith("\\x00"):
+            continue
+        flags = p[3]
+        try:
+            freq = int(p[1])
+        except ValueError:
+            freq = 0
+        canal = (freq - 2407) // 5 if 2400 < freq < 2500 else ((freq - 5000) // 5 if freq >= 5000 else 0)
+        eap = "EAP" in flags and "PSK" not in flags
+        secure = any(k in flags for k in ("WPA", "WEP", "RSN", "SAE", "EAP"))
+        e = {"ssid": ssid, "signal": pct(p[2]), "secure": secure, "eap": eap,
+             "wep": "WEP" in flags and "WPA" not in flags and "RSN" not in flags,
+             "sae": "SAE" in flags and "PSK" not in flags,
+             "canal": canal, "bande": "5 GHz" if freq >= 5000 else "2,4 GHz", "bssid": p[0]}
+        if ssid not in vus or e["signal"] > vus[ssid]["signal"]:
+            vus[ssid] = e
+    for s, e in vus.items():
+        e["connu"] = s in cs
+        e["actuel"] = bool(cs.get(s, {}).get("actuel"))
+        e["auto"] = bool(cs.get(s, {}).get("auto", True))
+    return sorted(vus.values(), key=lambda x: (-x["actuel"], -x["signal"]))
+
+
+def wifi_etat():
+    d = {"carte": carte(), "modele": "", "up": False, "ssid": "", "ip": "", "masque": "",
+         "routeur": "", "dns": [], "mac": "", "canal": "", "debit": "", "securite": "",
+         "signal": 0, "connecte": False, "wlan": ok(["ifconfig", WLAN])}
+    if d["carte"]:
+        d["modele"] = run(["sysctl", "-n", "dev.%s.%s.%%desc" % (re.sub(r"\d+$", "", d["carte"]),
+                                                              re.sub(r"^\D+", "", d["carte"]))]).strip()
+    t = run(["ifconfig", WLAN])
+    if not t or "does not exist" in t:
+        return d
+    d["up"] = "UP" in t.split("\n")[0]
+    m = re.search(r"ether (\S+)", t); d["mac"] = m.group(1) if m else ""
+    m = re.search(r"inet (\S+) netmask (\S+)", t)
+    if m:
+        d["ip"] = m.group(1)
+        try:
+            d["masque"] = ".".join(str(b) for b in int(m.group(2), 16).to_bytes(4, "big"))
+        except ValueError:
+            d["masque"] = m.group(2)
+    st = {}
+    for l in wpa("status").splitlines():
+        if "=" in l:
+            k, v = l.split("=", 1); st[k] = v
+    d["ssid"] = st.get("ssid", "")
+    d["connecte"] = st.get("wpa_state") == "COMPLETED"
+    d["bssid"] = st.get("bssid", "")
+    kc = st.get("key_mgmt", "")
+    d["securite"] = {"NONE": "Aucune", "WPA2-PSK": "WPA2 Personnel", "WPA-PSK": "WPA Personnel",
+                     "SAE": "WPA3 Personnel", "WPA2-EAP": "WPA2 Entreprise"}.get(kc, kc)
+    fr = st.get("freq", "")
+    if fr.isdigit():
+        f = int(fr)
+        d["canal"] = "%d (%s)" % ((f - 2407) // 5 if f < 3000 else (f - 5000) // 5,
+                                  "5 GHz" if f >= 5000 else "2,4 GHz")
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(M|G)b/s", t)
+    if m:
+        d["debit"] = "%s %sb/s" % (m.group(1), m.group(2))
+    else:
+        m = re.search(r"media:.*?(\d+)Mbps", t)
+        if m:
+            d["debit"] = m.group(1) + " Mb/s"
+    # Radio probablement coupé (touche Fn / interrupteur) : carte active depuis
+    # plus de 12 s, non connectée, et aucune borne visible.
+    d["vus"] = len([l for l in wpa("scan_results").splitlines()[1:] if l.strip()])
+    d["blocage"] = False
+    if d["up"] and not d["connecte"] and d["vus"] == 0:
+        try:
+            depuis = int(open("/var/run/pou-wifi-depuis").read().strip() or 0)
+        except (OSError, ValueError):
+            depuis = 0
+        d["blocage"] = bool(depuis) and time.time() - depuis > 12
+    if d["connecte"] and d.get("bssid"):
+        for e in wpa("scan_results").splitlines()[1:]:
+            p = e.split("\t")
+            if p and p[0] == d["bssid"]:
+                d["signal"] = pct(p[2])
+    r = run(["route", "-n", "get", "default"])
+    m = re.search(r"gateway: (\S+)", r); d["routeur"] = m.group(1) if m else ""
+    try:
+        d["dns"] = re.findall(r"^nameserver\s+(\S+)", open("/etc/resolv.conf").read(), re.M)
+    except OSError:
+        pass
+    return d
+
+
+CERTS = "/etc/pou-wifi-certs"
+
+
+def _wset(nid, cle, val):
+    r = wpa("set_network", nid, cle, val)
+    return "FAIL" not in r
+
+
+def _copier_cert(chemin, nom):
+    """Copie un certificat / une clé choisi par l'utilisateur dans /etc (lisible par root seulement)."""
+    if not chemin:
+        return ""
+    if not os.path.isfile(chemin):
+        return ""
+    os.makedirs(CERTS, mode=0o700, exist_ok=True)
+    dest = os.path.join(CERTS, nom + os.path.splitext(chemin)[1])
+    with open(chemin, "rb") as a, open(dest, "wb") as b:
+        b.write(a.read())
+    os.chmod(dest, 0o600)
+    return dest
+
+
+def wifi_rejoindre(ssid, cache=False, identite="", mode="", opts=None):
+    """mode : ouvert | wep | psk (WPA2/WPA3 automatique) | wpa2 | wpa | sae | eap
+    Mot de passe : 1re ligne de stdin ; mot de passe de clé privée : 2e ligne."""
+    opts = opts or {}
+    lignes = sys.stdin.read().split("\n") if not sys.stdin.isatty() else [""]
+    pw = lignes[0] if lignes else ""
+    pwcle = lignes[1] if len(lignes) > 1 else ""
+    if wifi_preparer() != "pret":
+        return "erreur"
+    for c in connus():
+        if c["ssid"] == ssid:
+            wpa("remove_network", c["id"])
+    nid = wpa("add_network").splitlines()[-1].strip()
+    if not nid.isdigit():
+        return "erreur"
+    _wset(nid, "ssid", binascii.hexlify(ssid.encode()).decode())
+    if cache:
+        _wset(nid, "scan_ssid", "1")
+    if mode == "eap" or identite:
+        meth = (opts.get("eap") or "peap").lower()
+        _wset(nid, "key_mgmt", "WPA-EAP")
+        _wset(nid, "eap", {"peap": "PEAP", "ttls": "TTLS", "tls": "TLS", "pwd": "PWD", "fast": "FAST"}.get(meth, "PEAP"))
+        _wset(nid, "identity", '"%s"' % identite)
+        if opts.get("anon"):
+            _wset(nid, "anonymous_identity", '"%s"' % opts["anon"])
+        ca = _copier_cert(opts.get("ca", ""), "ca-" + re.sub(r"\W", "_", ssid))
+        if ca:
+            _wset(nid, "ca_cert", '"%s"' % ca)
+        if meth == "tls":
+            cert = _copier_cert(opts.get("cert", ""), "cert-" + re.sub(r"\W", "_", ssid))
+            cle = _copier_cert(opts.get("key", ""), "cle-" + re.sub(r"\W", "_", ssid))
+            if not cert:
+                return "certificat-manquant"
+            _wset(nid, "client_cert", '"%s"' % cert)
+            _wset(nid, "private_key", '"%s"' % (cle or cert))
+            if pwcle or pw:
+                _wset(nid, "private_key_passwd", '"%s"' % (pwcle or pw))
+        else:
+            _wset(nid, "password", '"%s"' % pw)
+            if meth == "peap":
+                _wset(nid, "phase2", '"auth=%s"' % (opts.get("phase2") or "MSCHAPV2"))
+            elif meth == "ttls":
+                _wset(nid, "phase2", '"auth=%s"' % (opts.get("phase2") or "MSCHAPV2"))
+            elif meth == "fast":
+                _wset(nid, "phase1", '"fast_provisioning=1"')
+                _wset(nid, "phase2", '"auth=MSCHAPV2"')
+        _wset(nid, "ieee80211w", "1")
+    elif mode == "ouvert" or not pw:
+        _wset(nid, "key_mgmt", "NONE")
+    elif mode == "wep":
+        _wset(nid, "key_mgmt", "NONE")
+        idx = str(opts.get("wepidx") or "0")
+        if re.fullmatch(r"[0-9a-fA-F]{10}|[0-9a-fA-F]{26}", pw):
+            _wset(nid, "wep_key" + idx, pw)                    # clé hexadécimale (40 / 104 bits)
+        elif len(pw) in (5, 13):
+            _wset(nid, "wep_key" + idx, '"%s"' % pw)           # clé ASCII
+        else:
+            wpa("remove_network", nid)
+            return "mdp-invalide"
+        _wset(nid, "wep_tx_keyidx", idx)
+        if opts.get("wepauth") == "shared":
+            _wset(nid, "auth_alg", "SHARED")
+    else:
+        if re.fullmatch(r"[0-9a-fA-F]{64}", pw):
+            _wset(nid, "psk", pw)                              # clé brute 256 bits
+        elif 8 <= len(pw) <= 63:
+            _wset(nid, "psk", '"%s"' % pw)
+        else:
+            wpa("remove_network", nid)
+            return "mdp-invalide"
+        if mode == "sae":
+            _wset(nid, "key_mgmt", "SAE")
+            _wset(nid, "sae_password", '"%s"' % pw)
+            _wset(nid, "ieee80211w", "2")
+        elif mode == "wpa":
+            _wset(nid, "key_mgmt", "WPA-PSK")
+            _wset(nid, "proto", "WPA RSN")
+            _wset(nid, "pairwise", "TKIP CCMP")
+        elif mode == "wpa2":
+            _wset(nid, "key_mgmt", "WPA-PSK")
+            _wset(nid, "proto", "RSN")
+        else:                                                  # psk : WPA2 + WPA3 en transition, WPA1 accepté
+            if len(pw) != 64:
+                _wset(nid, "sae_password", '"%s"' % pw)
+            if not _wset(nid, "key_mgmt", "WPA-PSK SAE WPA-PSK-SHA256"):
+                _wset(nid, "key_mgmt", "WPA-PSK")
+            else:
+                _wset(nid, "ieee80211w", "1")
+    wpa("enable_network", nid)
+    wpa("select_network", nid)
+    wpa("save_config")
+    ok(["pkill", "-f", "dhclient.*" + WLAN])
+    bg(["dhclient", WLAN])
+    return "ok"
+
+
+def wifi_wps(action, pin=""):
+    """WPS client : bouton (pbc) ou PIN. 'pin' vide + action pin = PIN généré (à saisir sur le routeur)."""
+    if wifi_preparer() != "pret":
+        return "erreur"
+    wpa("scan")
+    if action == "pbc":
+        r = wpa("wps_pbc")
+    elif pin:
+        r = wpa("wps_pin", "any", pin)
+    else:
+        r = wpa("wps_pin", "any")
+    if "FAIL" in r:
+        return "echec"
+    wpa("save_config")
+    return r.splitlines()[-1].strip() if r else "ok"
+
+
+def wifi_surveiller():
+    """Appelé régulièrement : relance la connexion si elle est tombée, sans toucher à une connexion saine."""
+    if os.path.exists("/var/run/pou-wifi-off") or not ok(["ifconfig", WLAN]):
+        return
+    st = {}
+    for l in wpa("status").splitlines():
+        if "=" in l:
+            k, v = l.split("=", 1); st[k] = v
+    etat = st.get("wpa_state", "")
+    if etat == "COMPLETED":
+        if "inet " not in run(["ifconfig", WLAN]):
+            ok(["pkill", "-f", "dhclient.*" + WLAN]); time.sleep(0.5); bg(["dhclient", WLAN])
+        return
+    if etat in ("DISCONNECTED", "INACTIVE", "INTERFACE_DISABLED", "SCANNING") and connus():
+        depuis = "/var/run/pou-wifi-retry"
+        try:
+            dernier = float(open(depuis).read())
+        except (OSError, ValueError):
+            dernier = 0
+        if time.time() - dernier > 25:
+            open(depuis, "w").write(str(time.time()))
+            if etat == "INTERFACE_DISABLED":
+                ok(["ifconfig", WLAN, "up"], 30)
+            wpa("reconnect")
+
+
+def wifi_oublier(ssid):
+    for c in connus():
+        if c["ssid"] == ssid:
+            wpa("remove_network", c["id"])
+    wpa("save_config")
+    return "ok"
+
+
+def wifi_auto(ssid, on):
+    for c in connus():
+        if c["ssid"] == ssid:
+            wpa("enable_network" if on else "disable_network", c["id"])
+    wpa("save_config")
+    return "ok"
+
+
+def wifi_choisir(ssid):
+    """Se reconnecte à un réseau déjà mémorisé."""
+    wifi_on()
+    for c in connus():
+        if c["ssid"] == ssid:
+            wpa("enable_network", c["id"])
+            wpa("select_network", c["id"])
+    wpa("save_config")
+    return "ok"
+
+
+def wifi_dhcp():
+    wifi_preparer()
+    ok(["pkill", "-f", "dhclient.*" + WLAN])
+    time.sleep(0.5)
+    bg(["dhclient", WLAN])
+    return "ok"
+
+
+def wifi_diag():
+    out = ["== Wi-Fi =="]
+    out.append("net.wlan.devices : " + (run(["sysctl", "-n", "net.wlan.devices"]).strip() or "(aucune)"))
+    for t in pci_wifi() or ["(aucune carte Wi-Fi PCI reconnue par pciconf)"]:
+        out.append("PCI : " + t[:200])
+    for t in usb_wifi():
+        out.append("USB : " + t.strip())
+    mods = [l.split()[-1] for l in run(["kldstat"]).splitlines()
+            if re.search(r"iwlwifi|iwx|iwm|iwn|rtw|ath|bwn|mtw|run|rum|wlan|firmware|rsu|zyd|otus", l)]
+    out.append("Modules : " + " ".join(mods))
+    for l in run(["dmesg"]).splitlines():
+        if re.search(r"iwlwifi|iwx|iwm[0-9]|iwn[0-9]|rtw8|rtwn|ath[0-9]|bwn|mtw|firmware|wlan|802\.11", l, re.I):
+            out.append("dmesg : " + l[:180])
+    if any("14e4" in t.lower() or "broadcom" in t.lower() for t in pci_wifi()):
+        out.append("Note : les puces Broadcom récentes n'ont pas de pilote FreeBSD ; "
+                   "une clé Wi-Fi USB (Realtek, MediaTek, Atheros) fonctionne sans réglage.")
+    return "\n".join(out[-60:])
+
+
+# =========================================================================== Bluetooth
+def bt_noeud():
+    """Nom du nœud HCI netgraph (ex. ubt0hci) ou ''."""
+    m = re.findall(r"Name:\s+(\w+hci)\b", run(["ngctl", "list"]))
+    return m[0] if m else ""
+
+
+def bt_usb():
+    return [l for l in run(["usbconfig", "list"]).splitlines()
+            if re.search(r"Bluetooth|BT|HCI|Wireless Controller|Intel.*AX|8087:|0a5c:|0bda:|0489:|13d3:", l, re.I)]
+
+
+def bt_demarrer():
+    n = bt_noeud()
+    if n:
+        return n
+    if not os.path.exists("/var/run/pou-bt-modules"):
+        for m in ("ng_ubt", "ng_hci", "ng_l2cap", "ng_btsocket"):
+            ok(["kldload", "-n", m])
+        open("/var/run/pou-bt-modules", "w").close()
+    for essai in range(4):
+        ubt = sorted(set(re.findall(r"\b(ubt\d+)\b", run(["ngctl", "list"]))))
+        if ubt:
+            ok(["service", "bluetooth", "quietstart", ubt[0]], 30)
+            n = bt_noeud()
+            if n:
+                return n
+        if not bt_usb() and essai >= 1:
+            break                      # aucun adaptateur USB Bluetooth : inutile d'attendre
+        time.sleep(0.4)
+    return bt_noeud()
+
+
+def hc(n, *a, t=15):
+    return run(["hccontrol", "-n", n] + list(a), t)
+
+
+def bt_charger():
+    try:
+        return json.load(open(BTJSON))
+    except (OSError, ValueError):
+        return []
+
+
+def bt_sauver(liste):
+    os.makedirs(BTDIR, exist_ok=True)
+    with open(BTJSON, "w") as f:
+        json.dump(liste, f)
+
+
+def bt_etat():
+    n = bt_demarrer()
+    d = {"present": bool(n), "noeud": n, "adresse": "", "allume": False, "usb": bool(bt_usb())}
+    if n:
+        m = re.search(r"BD_ADDR:\s*(\S+)", hc(n, "read_bd_addr"))
+        d["adresse"] = m.group(1) if m else ""
+        m = re.search(r"Scan enable:\s*(\S+)", hc(n, "read_scan_enable"))
+        d["allume"] = os.path.exists("/var/run/pou-bt-off") is False
+    return d
+
+
+def bt_on():
+    n = bt_demarrer()
+    if not n:
+        return "aucun-adaptateur"
+    try:
+        os.remove("/var/run/pou-bt-off")
+    except OSError:
+        pass
+    hc(n, "reset")
+    bt_ssp_off(n)
+    hc(n, "write_scan_enable", "3")
+    for s in ("hcsecd", "sdpd", "bthidd"):
+        ok(["service", s, "onestart"], 20)
+    return "ok"
+
+
+def bt_off():
+    n = bt_noeud()
+    open("/var/run/pou-bt-off", "w").close()
+    if n:
+        hc(n, "write_scan_enable", "0")
+    ok(["service", "bthidd", "onestop"])
+    return "ok"
+
+
+def type_classe(cl):
+    """Classe Bluetooth « 52:25:00 » (octets inversés) -> type."""
+    try:
+        b = [int(x, 16) for x in cl.split(":")]
+        major = b[1] & 0x1F
+        minor = b[0] >> 2
+    except (ValueError, IndexError):
+        return "autre"
+    if major == 5:
+        kb, pt = (b[0] >> 6) & 3, minor
+        return {1: "clavier", 2: "souris", 3: "clavier"}.get(kb, "manette" if minor in (1, 2) else "souris")
+    if major == 4:
+        return "audio"
+    if major == 2:
+        return "telephone"
+    if major == 1:
+        return "ordinateur"
+    return "autre"
+
+
+def bt_chercher():
+    n = bt_demarrer()
+    if not n:
+        return []
+    hc(n, "write_scan_enable", "3")
+    t = hc(n, "inquiry", t=40)
+    res, cur = [], None
+    for l in t.splitlines():
+        m = re.search(r"BD_ADDR:\s*(\S+)", l)
+        if m:
+            cur = {"adr": m.group(1), "classe": "", "type": "autre"}; res.append(cur)
+        m = re.search(r"Class:\s*(\S+)", l)
+        if m and cur:
+            cur["classe"] = m.group(1); cur["type"] = type_classe(m.group(1))
+    connus = {a["adr"].lower() for a in bt_charger()}
+    for c in res:
+        nm = hc(n, "remote_name_request", c["adr"], t=10)
+        m = re.search(r"Name:\s*(.+)", nm)
+        c["nom"] = m.group(1).strip() if m else c["adr"]
+        c["connu"] = c["adr"].lower() in connus
+    return res
+
+
+def bt_connectes():
+    n = bt_noeud()
+    if not n:
+        return set()
+    return {m.lower() for m in re.findall(r"Remote BD_ADDR:\s*(\S+)", hc(n, "read_connection_list"))}
+
+
+def bt_connus():
+    con = bt_connectes()
+    out = []
+    for a in bt_charger():
+        a = dict(a)
+        a["connecte"] = a["adr"].lower() in con or (a.get("type") == "audio" and os.path.exists(
+            "/var/run/pou-vbt-%s.pid" % a["adr"].replace(":", "")))
+        out.append(a)
+    return out
+
+
+def hcsecd_ajouter(adr, nom, pin="0000"):
+    """(Re)définit l'entrée hcsecd de l'appareil avec le PIN voulu (1 à 16 caractères)."""
+    p = BTDIR + "/hcsecd.conf"
+    os.makedirs(BTDIR, exist_ok=True)
+    t = open(p).read() if os.path.exists(p) else ""
+    blocs = [b for b in re.split(r"\n\s*\n", t) if b.strip() and adr.lower() not in b.lower()]
+    blocs.append('device {\n\tbdaddr\t%s;\n\tname\t"%s";\n\tkey\tnokey;\n\tpin\t"%s";\n}' % (
+        adr, nom.replace('"', ""), pin.replace('"', "").replace("\\", "")))
+    open(p, "w").write("\n\n".join(blocs) + "\n")
+    ok(["sysrc", "-q", "hcsecd_enable=YES"])
+    ok(["service", "hcsecd", "onerestart"], 20) or ok(["service", "hcsecd", "onestart"], 20)
+
+
+def bt_ssp_off(n):
+    """La pile FreeBSD gère le PIN classique ; on désactive le SSP pour que l'appareil retombe dessus."""
+    hc(n, "write_simple_pairing_mode", "0")
+    hc(n, "write_authentication_enable", "1")
+    hc(n, "write_pin_type", "1")           # PIN fixe (fourni par hcsecd)
+
+
+def bt_lie(n, adr):
+    return adr.lower() in {m.lower() for m in re.findall(r"Remote BD_ADDR:\s*(\S+)", hc(n, "read_connection_list"))}
+
+
+def bt_associer(adr, nom, typ, pin=""):
+    if not re.fullmatch(r"[0-9a-fA-F:]{17}", adr):
+        return "erreur"
+    n = bt_demarrer()
+    if not n:
+        return "aucun-adaptateur"
+    pin = (pin or "0000").strip()
+    if not (1 <= len(pin) <= 16):
+        return "pin-invalide"
+    for _s in ("sdpd",):
+        ok(["service", _s, "onestart"], 20)
+    bt_ssp_off(n)
+    hc(n, "write_scan_enable", "3")
+    hcsecd_ajouter(adr, nom, pin)
+    if typ in ("clavier", "souris", "manette", "autre"):
+        p = BTDIR + "/bthidd.conf"
+        t = open(p).read() if os.path.exists(p) else ""
+        if adr.lower() not in t.lower():
+            r = ""
+            for _ in range(3):                 # le temps que l'utilisateur saisisse le PIN sur le clavier
+                r = run(["bthidcontrol", "-a", adr, "query"], 60)
+                if "bdaddr" in r:
+                    break
+                time.sleep(1)
+            if "bdaddr" not in r:
+                return "echec-pin" if not bt_lie(n, adr) else "echec-hid"
+            open(p, "a").write("\n" + r + "\n")
+        ok(["sysrc", "-q", "bthidd_enable=YES", "sdpd_enable=YES"])
+        ok(["service", "bthidd", "onerestart"], 20) or ok(["service", "bthidd", "onestart"], 20)
+    elif typ == "audio":
+        h = BTDIR + "/hosts"
+        t = open(h).read() if os.path.exists(h) else ""
+        if adr.lower() not in t.lower():
+            open(h, "a").write("%s\t%s\n" % (adr, re.sub(r"\W+", "_", nom) or adr.replace(":", "")))
+        hc(n, "create_connection", adr, t=40)
+        if not bt_lie(n, adr):
+            return "echec-pin"
+    else:
+        hc(n, "create_connection", adr, t=40)
+        if not bt_lie(n, adr):
+            return "echec-pin"
+    liste = [a for a in bt_charger() if a["adr"].lower() != adr.lower()]
+    liste.append({"adr": adr, "nom": nom, "type": typ})
+    bt_sauver(liste)
+    return "ok"
+
+
+def bt_connecter(adr):
+    a = next((x for x in bt_charger() if x["adr"].lower() == adr.lower()), None)
+    if not a:
+        return "inconnu"
+    n = bt_demarrer()
+    if not n:
+        return "aucun-adaptateur"
+    if a.get("type") == "audio":
+        nom = re.sub(r"\W+", "_", a["nom"]) or adr.replace(":", "")
+        pid = "/var/run/pou-vbt-%s.pid" % adr.replace(":", "")
+        hc(n, "create_connection", adr, t=30)
+        ok(["pkill", "-F", pid]) if os.path.exists(pid) else None
+        dev = "dsp.bt"
+        cmd = ["daemon", "-p", pid, "-r", "virtual_oss", "-S", "-C", "2", "-c", "2", "-r", "48000", "-b", "16",
+               "-s", "10ms", "-R", "/dev/null", "-P", "/dev/bluetooth/" + nom, "-d", dev]
+        ok(cmd, 20)
+        time.sleep(2)
+        return "ok" if ok(["pgrep", "-F", pid]) else "echec-audio"
+    ok(["service", "bthidd", "onerestart"], 20) or ok(["service", "bthidd", "onestart"], 20)
+    hc(n, "create_connection", adr, t=20)
+    return "ok"
+
+
+def bt_deconnecter(adr):
+    n = bt_noeud()
+    pid = "/var/run/pou-vbt-%s.pid" % adr.replace(":", "")
+    if os.path.exists(pid):
+        ok(["pkill", "-F", pid])
+        try:
+            os.remove(pid)
+        except OSError:
+            pass
+    if n:
+        for blk in hc(n, "read_connection_list").split("Remote BD_ADDR:")[1:]:
+            if blk.split()[0].lower() == adr.lower():
+                m = re.search(r"Handle:\s*(\d+)", blk)
+                if m:
+                    hc(n, "disconnect", m.group(1))
+    return "ok"
+
+
+def bt_oublier(adr):
+    bt_deconnecter(adr)
+    for f in ("bthidd.conf", "hcsecd.conf"):
+        p = BTDIR + "/" + f
+        if os.path.exists(p):
+            blocs = re.split(r"\n\s*\n", open(p).read())
+            blocs = [b for b in blocs if adr.lower() not in b.lower()]
+            open(p, "w").write("\n\n".join(blocs) + "\n")
+    p = BTDIR + "/hosts"
+    if os.path.exists(p):
+        open(p, "w").write("".join(l for l in open(p) if adr.lower() not in l.lower()))
+    bt_sauver([a for a in bt_charger() if a["adr"].lower() != adr.lower()])
+    ok(["service", "bthidd", "onerestart"]); ok(["service", "hcsecd", "onerestart"])
+    return "ok"
+
+
+def bt_diag():
+    out = ["== Bluetooth =="]
+    out.append("nœud netgraph : " + (bt_noeud() or "(aucun)"))
+    out += ["USB : " + l.strip() for l in bt_usb()]
+    out.append("Modules : " + " ".join(l.split()[-1] for l in run(["kldstat"]).splitlines()
+                                       if re.search(r"ng_|ubt|bt", l)))
+    out += ["dmesg : " + l[:180] for l in run(["dmesg"]).splitlines()
+            if re.search(r"ubt|bluetooth|iwmbt|rtlbt|ng_ubt", l, re.I)][-20:]
+    return "\n".join(out)
+
+
+# =========================================================================== Son & divers
+def son_init():
+    """Charge les pilotes audio, sélectionne la sortie et lève le mutisme (une fois)."""
+    ok(["kldload", "-n", "snd_driver"])
+    for m in run(["devmatch"]).split():
+        ok(["kldload", "-n", m])
+    if "pcm" in run(["cat", "/dev/sndstat"]) and not os.path.exists("/var/run/pou-son-init"):
+        ok(["mixer", "vol=80:80", "pcm=100:100"])
+        open("/var/run/pou-son-init", "w").close()
+
+
+MODULES_USB_RESEAU = ["if_urndis", "if_cdce", "if_cdceem", "if_ure", "if_axe", "if_axge",
+                      "if_aue", "if_smsc", "if_muge", "if_ipheth"]
+
+
+def usb_partage_preparer():
+    """Partage de connexion USB (Android, iPhone) et adaptateurs Ethernet USB :
+    pilotes chargés une fois, interface activée, DHCP lancé, sans intervention."""
+    if not os.path.exists("/var/run/pou-usbnet-pilotes"):
+        open("/var/run/pou-usbnet-pilotes", "w").close()
+        for m in MODULES_USB_RESEAU:
+            ok(["kldload", "-n", m])
+    # iPhone (Apple, 05ac) : démon usbmuxd + appairage ; le téléphone doit
+    # afficher « Faire confiance à cet ordinateur ».
+    if re.search(r"Apple", run(["usbconfig", "list"])) and not ok(["pgrep", "-x", "usbmuxd"]):
+        bg(["usbmuxd"])
+        time.sleep(1)
+        ok(["idevicepair", "pair"], 20)
+    for i in run(["ifconfig", "-l"]).split():
+        if not re.match(r"^(ue|ipheth|urndis|cdce)\d", i):
+            continue
+        t = run(["ifconfig", i])
+        if "UP" not in t.split("\n")[0]:
+            ok(["ifconfig", i, "up"])
+        if "inet " not in t and not ok(["pgrep", "-f", "dhclient.*" + i]):
+            bg(["dhclient", i])
+
+
+def usb_partage():
+    usb_partage_preparer()
+    res = []
+    for i in run(["ifconfig", "-l"]).split():
+        if re.match(r"^(ue|ipheth|urndis|cdce)", i):
+            m = re.search(r"inet (\S+)", run(["ifconfig", i]))
+            res.append("%s|%s" % (i, m.group(1) if m else ""))
+    return "\n".join(res)
+
+
+def relatorio():
+    """Rapport matériel complet (pour le support) : écrit dans le dossier de l'utilisateur."""
+    morceaux = []
+    for titre, cmd in (("pciconf -lv", ["pciconf", "-lv"]), ("usbconfig list", ["usbconfig", "list"]),
+                       ("ifconfig -a", ["ifconfig", "-a"]), ("kldstat", ["kldstat"]),
+                       ("sysctl hw.model hw.physmem", ["sysctl", "hw.model", "hw.physmem", "hw.ncpu"]),
+                       ("sysctl hw.acpi", ["sysctl", "hw.acpi"]), ("dev.cpu.0", ["sysctl", "dev.cpu.0"]),
+                       ("/dev/sndstat", ["cat", "/dev/sndstat"]), ("camcontrol devlist", ["camcontrol", "devlist"]),
+                       ("dmesg", ["dmesg"])):
+        morceaux.append("===== %s =====\n%s" % (titre, run(cmd, 30)))
+    morceaux.append("===== Wi-Fi =====\n" + wifi_diag())
+    morceaux.append("===== Bluetooth =====\n" + bt_diag())
+    texte = "pouOS — rapport matériel %s\n\n" % time.strftime("%Y-%m-%d %H:%M") + "\n\n".join(morceaux)
+    util = os.environ.get("DOAS_USER") or os.environ.get("SUDO_USER") or "pou"
+    dossier = "/home/" + util
+    chemin = os.path.join(dossier if os.path.isdir(dossier) else "/tmp", "pouOS-rapport-materiel.txt")
+    try:
+        with open(chemin, "w", encoding="utf-8") as f:
+            f.write(texte)
+        try:
+            import pwd
+            u = pwd.getpwnam(util)
+            os.chown(chemin, u.pw_uid, u.pw_gid)
+        except (ImportError, KeyError, OSError):
+            pass
+    except OSError:
+        chemin = "(écriture impossible)"
+    return chemin + "\n" + texte[:6000]
+
+
+# =========================================================================== Partage de connexion
+# Recevoir Internet : Wi-Fi, Ethernet, USB (Android RNDIS/CDC, iPhone) — voir usb_partage_preparer().
+# Partager Internet : point d'accès Wi-Fi (hostapd, interface wlan1 en plus de wlan0)
+# et câble Ethernet, avec DHCP/DNS (dnsmasq) et NAT (pf, ancre pou/partage).
+PARTAGE_DB = "/var/db/pou/partage.json"
+AP = "wlan1"
+RESEAUX = {"wifi": "192.168.77", "eth": "192.168.78"}
+AMONT_RE = r"^(re|em|igb|alc|ale|bge|bce|cxgb|fxp|msk|nfe|rl|sk|vr|xl|ue|ipheth|urndis|cdce|ure|wlan0|ppp|tun)\d*"
+
+
+def partage_lire():
+    try:
+        return json.load(open(PARTAGE_DB))
+    except (OSError, ValueError):
+        return {}
+
+
+def partage_ecrire(d):
+    os.makedirs(os.path.dirname(PARTAGE_DB), exist_ok=True)
+    old = os.umask(0o077)
+    try:
+        json.dump(d, open(PARTAGE_DB, "w"))
+    finally:
+        os.umask(old)
+
+
+def route_defaut():
+    m = re.search(r"interface: (\S+)", run(["route", "-n", "get", "default"]))
+    return m.group(1) if m else ""
+
+
+def interfaces_eth():
+    """Interfaces Ethernet filaires (hors Wi-Fi, USB, virtuelles)."""
+    res = []
+    for i in run(["ifconfig", "-l"]).split():
+        if re.match(r"^(re|em|igb|alc|ale|bge|bce|fxp|msk|nfe|rl|sk|vr|xl|ix|ixl|bnxt|vtnet|vmx|mlx\w*)\d+$", i):
+            res.append(i)
+    return res
+
+
+def pid_actif(fichier):
+    try:
+        pid = int(open(fichier).read().strip())
+        os.kill(pid, 0)
+        return pid
+    except (OSError, ValueError):
+        return 0
+
+
+def tuer(fichier):
+    pid = pid_actif(fichier)
+    if pid:
+        try:
+            os.kill(pid, 15)
+        except OSError:
+            pass
+        time.sleep(0.4)
+    try:
+        os.remove(fichier)
+    except OSError:
+        pass
+
+
+def dnsmasq_lancer(nom, iface, reseau):
+    conf = "/var/run/pou-dnsmasq-%s.conf" % nom
+    with open(conf, "w") as f:
+        f.write("interface=%s\nlisten-address=%s.1\nbind-interfaces\nno-hosts\nuser=root\n"
+                "dhcp-range=%s.10,%s.200,255.255.255.0,12h\n"
+                "dhcp-option=option:router,%s.1\ndhcp-option=option:dns-server,%s.1\n"
+                "dhcp-leasefile=/var/db/pou/dnsmasq-%s.leases\npid-file=/var/run/pou-dnsmasq-%s.pid\n"
+                "resolv-file=/etc/resolv.conf\ncache-size=300\n" % (iface, reseau, reseau, reseau, reseau, reseau, nom, nom))
+    tuer("/var/run/pou-dnsmasq-%s.pid" % nom)
+    os.makedirs("/var/db/pou", exist_ok=True)
+    ok(["dnsmasq", "-C", conf], 15)
+    time.sleep(0.5)
+    return bool(pid_actif("/var/run/pou-dnsmasq-%s.pid" % nom))
+
+
+def partage_pf():
+    """(Re)charge l'ancre pou/partage : NAT + passage pour les réseaux partagés actifs."""
+    d = partage_lire()
+    regles, internes = [], []
+    if d.get("wifi", {}).get("actif"):
+        internes.append((AP, RESEAUX["wifi"]))
+    if d.get("eth", {}).get("actif"):
+        internes.append((d["eth"]["iface"], RESEAUX["eth"]))
+    if not internes:
+        ok(["pfctl", "-a", "pou/partage", "-F", "all"])
+        ok(["sysctl", "net.inet.ip.forwarding=0"])
+        return
+    noms_int = {i for i, _ in internes}
+    amonts = [i for i in run(["ifconfig", "-l"]).split() if re.match(AMONT_RE, i) and i not in noms_int]
+    for i, r in internes:
+        for a in amonts:
+            regles.append("nat on %s inet from %s.0/24 to any -> (%s)" % (a, r, a))
+    for i, r in internes:
+        regles.append("pass quick on %s all keep state" % i)
+        regles.append("pass out quick from %s.0/24 to any keep state" % r)
+    ok(["sysctl", "net.inet.ip.forwarding=1"])
+    subprocess.run(["pfctl", "-a", "pou/partage", "-f", "-"], input="\n".join(regles) + "\n",
+                   capture_output=True, text=True, timeout=15)
+
+
+def partage_wifi_on(ssid, mdp):
+    ssid = (ssid or "").strip()
+    if not 1 <= len(ssid.encode("utf-8")) <= 32:
+        return "ssid-invalide"
+    if not 8 <= len(mdp) <= 63 or not mdp.isprintable():
+        return "mdp-invalide"
+    c = carte()
+    if not c:
+        wifi_preparer()
+        c = carte()
+        if not c:
+            return "aucune-carte"
+    partage_wifi_off(sauver=False)
+    if not ok(["ifconfig", AP]):
+        ok(["ifconfig", AP, "create", "wlandev", c, "wlanmode", "hostap"], 20)
+        if not ok(["ifconfig", AP]):
+            log("point d'acces impossible sur " + c)
+            return "echec-ap"
+    # Canal : celui du réseau auquel on est connecté (une seule radio), sinon 6.
+    canal, bande = 6, "g"
+    fr = ""
+    for l in wpa("status").splitlines():
+        if l.startswith("freq="):
+            fr = l.split("=", 1)[1]
+    if fr.isdigit():
+        f = int(fr)
+        if f >= 5000:
+            canal, bande = (f - 5000) // 5, "a"
+        else:
+            canal = (f - 2407) // 5
+    pays = PAYS.get(langue(), "US")
+    ok(["ifconfig", AP, "country", pays])
+    ok(["ifconfig", AP, "inet", RESEAUX["wifi"] + ".1/24"])
+    conf = "/var/run/pou-hostapd.conf"
+    old = os.umask(0o077)
+    try:
+        with open(conf, "w") as f:
+            f.write("interface=%s\ndriver=bsd\nssid=%s\ncountry_code=%s\nhw_mode=%s\nchannel=%d\n"
+                    "auth_algs=1\nwpa=2\nwpa_passphrase=%s\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\n"
+                    "ctrl_interface=/var/run/hostapd\n" % (AP, ssid, pays, bande, canal, mdp))
+    finally:
+        os.umask(old)
+    tuer("/var/run/pou-hostapd.pid")
+    sortie_h = ""
+    try:
+        r = subprocess.run(["hostapd", "-B", "-P", "/var/run/pou-hostapd.pid", conf],
+                           capture_output=True, text=True, timeout=20)
+        sortie_h = r.stdout + r.stderr
+    except subprocess.TimeoutExpired:
+        pass
+    time.sleep(1)
+    if not pid_actif("/var/run/pou-hostapd.pid"):
+        log("hostapd : " + sortie_h[-300:])
+        return "echec-hostapd"
+    ok(["ifconfig", AP, "up"])
+    if not dnsmasq_lancer("wifi", AP, RESEAUX["wifi"]):
+        return "echec-dhcp"
+    d = partage_lire()
+    d["wifi"] = {"actif": True, "ssid": ssid, "mdp": mdp, "canal": canal}
+    partage_ecrire(d)
+    partage_pf()
+    return "ok"
+
+
+def partage_wifi_off(sauver=True):
+    tuer("/var/run/pou-hostapd.pid")
+    tuer("/var/run/pou-dnsmasq-wifi.pid")
+    if ok(["ifconfig", AP]):
+        ok(["ifconfig", AP, "destroy"])
+    if sauver:
+        d = partage_lire()
+        if "wifi" in d:
+            d["wifi"]["actif"] = False
+        partage_ecrire(d)
+        partage_pf()
+    return "ok"
+
+
+def partage_eth_on(iface):
+    if iface not in interfaces_eth():
+        return "interface-invalide"
+    if iface == route_defaut():
+        return "interface-amont"      # c'est elle qui apporte Internet
+    ok(["pkill", "-f", "dhclient.*" + iface])
+    ok(["ifconfig", iface, "inet", RESEAUX["eth"] + ".1/24", "up"])
+    if not dnsmasq_lancer("eth", iface, RESEAUX["eth"]):
+        return "echec-dhcp"
+    d = partage_lire()
+    d["eth"] = {"actif": True, "iface": iface}
+    partage_ecrire(d)
+    partage_pf()
+    return "ok"
+
+
+def partage_eth_off():
+    d = partage_lire()
+    iface = d.get("eth", {}).get("iface", "")
+    tuer("/var/run/pou-dnsmasq-eth.pid")
+    if iface:
+        ok(["ifconfig", iface, "inet", RESEAUX["eth"] + ".1", "-alias"])
+        bg(["dhclient", iface])
+    if "eth" in d:
+        d["eth"]["actif"] = False
+    partage_ecrire(d)
+    partage_pf()
+    return "ok"
+
+
+def partage_etat():
+    d = partage_lire()
+    w = d.get("wifi", {})
+    clients = 0
+    if w.get("actif") and ok(["ifconfig", AP]):
+        clients = max(0, len(run(["ifconfig", AP, "list", "sta"]).strip().splitlines()) - 1)
+    defaut = route_defaut()
+    return {"carte": carte(), "defaut": defaut,
+            "wifi": {"actif": bool(w.get("actif") and pid_actif("/var/run/pou-hostapd.pid")),
+                     "ssid": w.get("ssid", ""), "mdp": w.get("mdp", ""), "canal": w.get("canal", 0),
+                     "clients": clients},
+            "eth": {"actif": bool(d.get("eth", {}).get("actif")), "iface": d.get("eth", {}).get("iface", ""),
+                    "candidates": [i for i in interfaces_eth() if i != defaut]}}
+
+
+def partage_entretien():
+    """Au démarrage / après un branchement : relance les partages restés activés."""
+    d = partage_lire()
+    w = d.get("wifi", {})
+    if w.get("actif") and not pid_actif("/var/run/pou-hostapd.pid") and carte() \
+            and not os.path.exists("/var/run/pou-partage-wifi-essai"):
+        open("/var/run/pou-partage-wifi-essai", "w").close()      # un seul essai par démarrage
+        partage_wifi_on(w.get("ssid", ""), w.get("mdp", ""))
+    e = d.get("eth", {})
+    if e.get("actif") and not pid_actif("/var/run/pou-dnsmasq-eth.pid") and e.get("iface") in interfaces_eth() \
+            and not os.path.exists("/var/run/pou-partage-eth-essai"):
+        open("/var/run/pou-partage-eth-essai", "w").close()
+        partage_eth_on(e["iface"])
+
+
+def auto():
+    """Un passage : tout ce qui est branché est mis en route."""
+    son_init()
+    usb_partage_preparer()
+    partage_entretien()
+    if not os.path.exists("/var/run/pou-wifi-off") and (carte() or pci_wifi() or usb_wifi()):
+        wifi_preparer()
+        wifi_surveiller()
+    if bt_usb() or bt_noeud():
+        if bt_demarrer() and not os.path.exists("/var/run/pou-bt-off"):
+            n = bt_noeud()
+            hc(n, "write_scan_enable", "3")
+    return "ok"
+
+
+def sortie(v):
+    if isinstance(v, (list, dict)):
+        print(json.dumps(v, ensure_ascii=False))
+    elif v is not None:
+        print(v)
+
+
+def main(a):
+    if not a:
+        print(__doc__); return 2
+    c, r = a[0], a[1:]
+    log("cmd " + " ".join(a[:3]))
+    tab = {
+        "auto": lambda: auto(),
+        "wifi-preparer": wifi_preparer, "wifi-on": wifi_on, "wifi-off": wifi_off,
+        "wifi-scan": lambda: (wifi_preparer(), wpa("scan"), "ok")[-1],
+        "wifi-liste": wifi_liste, "wifi-etat": wifi_etat, "wifi-connus": connus,
+        "wifi-oublier": lambda: wifi_oublier(r[0]), "wifi-choisir": lambda: wifi_choisir(r[0]),
+        "wifi-auto": lambda: wifi_auto(r[0], r[1] == "on"),
+        "wifi-deconnecter": lambda: (wpa("disconnect"), "ok")[-1],
+        "wifi-dhcp": wifi_dhcp, "wifi-diag": wifi_diag,
+        "bt-etat": bt_etat, "bt-on": bt_on, "bt-off": bt_off, "bt-chercher": bt_chercher,
+        "bt-connus": bt_connus,
+        "bt-associer": lambda: bt_associer(r[0], r[1] if len(r) > 1 else r[0], r[2] if len(r) > 2 else "autre",
+                                          r[3] if len(r) > 3 else ""),
+        "bt-connecter": lambda: bt_connecter(r[0]), "bt-deconnecter": lambda: bt_deconnecter(r[0]),
+        "bt-oublier": lambda: bt_oublier(r[0]), "bt-diag": bt_diag,
+        "usb-partage": usb_partage, "rapport": relatorio,
+        "partage-etat": partage_etat, "partage-wifi-off": partage_wifi_off,
+        "partage-eth-on": lambda: partage_eth_on(r[0]), "partage-eth-off": partage_eth_off,
+    }
+    if c == "wifi-rejoindre":
+        mode = r[r.index("--mode") + 1] if "--mode" in r else ""
+        ident = r[r.index("--identite") + 1] if "--identite" in r else ""
+        opts = {}
+        for cle in ("eap", "phase2", "anon", "ca", "cert", "key", "wepidx", "wepauth"):
+            if "--" + cle in r:
+                opts[cle] = r[r.index("--" + cle) + 1]
+        sortie(wifi_rejoindre(r[0], "--cache" in r, ident, mode, opts)); return 0
+    if c == "wifi-wps":
+        sortie(wifi_wps(r[0] if r else "pbc", r[1] if len(r) > 1 else "")); return 0
+    if c == "partage-wifi-on":
+        mdp = sys.stdin.readline().rstrip("\n") if not sys.stdin.isatty() else ""
+        sortie(partage_wifi_on(r[0] if r else "", mdp)); return 0
+    if c not in tab:
+        print(__doc__, file=sys.stderr); return 2
+    try:
+        sortie(tab[c]())
+    except IndexError:
+        print("argument manquant", file=sys.stderr); return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

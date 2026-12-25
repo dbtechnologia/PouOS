@@ -1,0 +1,26 @@
+[Desktop Entry]
+Type=Application
+Exec=/usr/local/bin/pou-dmg %f
+Icon=drive-removable-media
+Terminal=false
+NoDisplay=true
+MimeType=application/x-apple-diskimage;application/x-dmg;
+Categories=System;Utility;
+Name=Image disque Mac
+Name[pt_BR]=Imagem de disco Mac
+Name[pt]=Imagem de disco Mac
+Name[es]=Imagen de disco Mac
+Name[it]=Immagine disco Mac
+Name[de]=Mac-Disk-Image
+Name[pl]=Obraz dysku Mac
+Name[ja]=Macディスクイメージ
+Name[en]=Mac disk image
+Comment=Ouvrir une image .dmg (lecture seule)
+Comment[pt_BR]=Abrir uma imagem .dmg (somente leitura)
+Comment[pt]=Abrir uma imagem .dmg (só de leitura)
+Comment[es]=Abrir una imagen .dmg (solo lectura)
+Comment[it]=Apri un'immagine .dmg (sola lettura)
+Comment[de]=.dmg-Abbild öffnen (schreibgeschützt)
+Comment[pl]=Otwórz obraz .dmg (tylko do odczytu)
+Comment[ja]=.dmgイメージを開く(読み取り専用)
+Comment[en]=Open a .dmg image (read-only)

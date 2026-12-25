@@ -1,0 +1,25 @@
+#!/bin/sh
+# pouOS — micrologiciel des adaptateurs Bluetooth USB (Intel, Realtek et puces Realtek vendues sous d'autres marques).
+# Appelé par devd (/etc/devd/iwmbtfw.conf, /etc/devd/rtlbtfw.conf) au démarrage et à chaque branchement :
+#   pou-btfw iwmbt|rtlbt CDEV
+# Sans micrologiciel, ces adaptateurs restent invisibles (pas de nœud ubt0hci) : souris, claviers et casques Bluetooth ne
+# peuvent pas s'y connecter. Les micrologiciels sont fournis dans les DEUX éditions (32 et 64 bits) :
+#   /usr/local/share/<outil>-firmware (paquet installé) ou, à défaut, l'archive /usr/local/share/pou/bt-firmware.tar,
+#   extraite une seule fois dans /var/db/pou/bt-firmware (en mémoire sur le système Live), seulement si un tel adaptateur
+#   est branché.
+outil="$1"; cdev="$2"
+case "$outil" in iwmbt|rtlbt) ;; *) echo "usage : pou-btfw iwmbt|rtlbt CDEV" >&2; exit 2 ;; esac
+[ -n "$cdev" ] || exit 2
+D=/var/db/pou/bt-firmware
+ARCH=/usr/local/share/pou/bt-firmware.tar
+rep=/usr/local/share/$outil-firmware
+if ! ls "$rep"/* >/dev/null 2>&1; then
+	rep="$D/$outil-firmware"
+	if ! ls "$rep"/* >/dev/null 2>&1; then
+		mkdir -p "$D"
+		# plusieurs adaptateurs peuvent arriver en même temps : une seule extraction
+		lockf -k -t 60 "$D.lock" sh -c "ls '$rep'/* >/dev/null 2>&1 || tar -xf '$ARCH' -C '$D' '$outil-firmware'" 2>/dev/null
+	fi
+fi
+logger -t pouOS "Bluetooth : micrologiciel $outil pour $cdev ($rep)"
+exec /usr/sbin/${outil}fw -d "$cdev" -f "$rep"

@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Authors": [ { "Name": "Projet pouOS" } ],
+        "Description": "Apparence pouOS",
+        "Id": "org.pouos.desktop",
+        "License": "BSD-2-Clause",
+        "Name": "pouOS",
+        "Version": "1.0"
+    },
+    "KPackageStructure": "Plasma/LookAndFeel",
+    "X-Plasma-MainScript": "defaults"
+}

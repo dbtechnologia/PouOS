@@ -1,0 +1,38 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: PixelLab IA (modelos)
+Comment: Detalhes e créditos em /usr/share/doc/pixellab-ia/LICENSES.md
+
+Files: usr/share/pixellab/models/isnet-general-use.onnx usr/share/pixellab/models/u2netp.onnx
+Copyright: 2020-2022 Xuebin Qin and contributors (DIS / U-2-Net)
+License: Apache-2.0
+
+Files: usr/share/pixellab/models/lama_fp32.onnx
+Copyright: 2021 Samsung AI Center Moscow (LaMa); ONNX conversion by Carve
+License: Apache-2.0
+
+Files: usr/share/pixellab/models/text_detection_ppocrv3.onnx
+Copyright: 2020-2022 PaddlePaddle Authors; OpenCV Zoo contributors
+License: Apache-2.0
+
+Files: usr/share/pixellab/models/realesrgan-general-x4v3.onnx
+Copyright: 2021-2022 Xintao Wang and contributors (Real-ESRGAN); ONNX export by Qualcomm AI Hub
+License: BSD-3-Clause
+
+License: Apache-2.0
+ On Debian systems, the full text of the Apache License 2.0 can be found in
+ /usr/share/common-licenses/Apache-2.0.
+
+License: BSD-3-Clause
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions are met:
+ 1. Redistributions of source code must retain the above copyright notice,
+    this list of conditions and the following disclaimer.
+ 2. Redistributions in binary form must reproduce the above copyright notice,
+    this list of conditions and the following disclaimer in the documentation
+    and/or other materials provided with the distribution.
+ 3. Neither the name of the copyright holder nor the names of its contributors
+    may be used to endorse or promote products derived from this software
+    without specific prior written permission.
+ .
+ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ AND ANY EXPRESS OR IMPLIED WARRANTIES ARE DISCLAIMED.

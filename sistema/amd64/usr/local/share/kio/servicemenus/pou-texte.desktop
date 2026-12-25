@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Service
+MimeType=image/png;image/jpeg;image/webp;image/tiff;image/bmp;video/mp4;video/quicktime;video/x-matroska;
+Actions=texte
+X-KDE-Priority=TopLevel
+
+[Desktop Action texte]
+Name=Extraire le texte
+Name[pt_BR]=Extrair o texto
+Name[en]=Extract text
+Icon=edit-select-text
+Exec=/usr/local/bin/pou-texte %F

@@ -1,0 +1,29 @@
+#!/bin/sh
+#
+# PROVIDE: pou_persist_pkg
+# REQUIRE: pou_persist LOGIN
+# KEYWORD: nojail
+#
+# pouOS Live — au premier démarrage, crée la partition de permanence dans l'espace libre de la clé
+# (jamais sur l'image) si l'utilisateur ne l'a pas refusée. Les applications ne sont plus réinstallées :
+# elles vivent dans les couches de la partition.
+. /etc/rc.subr
+name=pou_persist_pkg
+rcvar=pou_persist_pkg_enable
+: ${pou_persist_pkg_enable:=YES}
+start_cmd=pou_persist_pkg_start
+stop_cmd=":"
+
+pou_persist_pkg_start() {
+  [ -f /etc/diskless ] || return 0
+  # La création (partition + newfs) écrit beaucoup sur la clé qui sert aussi à charger le bureau : on attend que le bureau
+  # soit prêt (drapeau posé par la session), puis un moment de calme. Sans interface graphique : 10 minutes au plus.
+  (
+    i=0
+    while [ ! -f /var/run/pou-session-prete ] && [ $i -lt 600 ]; do sleep 5; i=$((i + 5)); done
+    sleep 60
+    nice -n 10 /usr/local/libexec/pou-persistance auto
+  ) >/dev/null 2>&1 &
+}
+load_rc_config $name
+run_rc_command "$1"

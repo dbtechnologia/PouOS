@@ -1,0 +1,143 @@
+.TH PIXELLAB 1 "dezembro de 2026" "PixelLab 2.0.0" "Comandos do usuário"
+.SH NOME
+pixellab \- editor de imagens, revelador de fotos, quadro infinito e criador de imagens
+.SH SINOPSE
+.B pixellab
+.RI [ arquivo ...]
+.br
+.B pixellab \-\-cli
+.I comando
+.RI [ opções ]
+.IR arquivo ...
+.br
+.B pixellab \-\-servico
+.RB [ \-\-porta
+.IR N ]
+.RB [ \-\-manifesto ]
+.br
+.B pixellab \-\-thumbnail
+.I entrada saída
+.RI [ tamanho ]
+.br
+.B pixellab \-\-version
+.SH DESCRIÇÃO
+O
+.B PixelLab
+reúne em uma única janela quatro modos de trabalho:
+.TP
+.B Editor
+edição em camadas com máscaras, pincéis, borracha, seleções, recorte, formas, texto,
+gradientes, balde, reparo, modos de mesclagem, 30 efeitos com prévia ao vivo, ajustes
+de cor e ferramentas de IA (remover fundo, objetos, textos e logomarcas, super
+resolução, vetorizar).
+.TP
+.B Fotos
+biblioteca de pastas com revelação não destrutiva: aprimoramento automático, luz,
+cor, curvas, níveis, cor seletiva, looks, recorte, endireitamento, comparação
+antes/depois, sincronização de ajustes e exportação em lote.
+.TP
+.B Quadro
+tela infinita com notas adesivas, formas, textos, imagens, conectores, caneta e
+marca\-texto; salva automaticamente e exporta para PNG, PDF e SVG.
+.TP
+.B Criar
+gera imagens a partir de uma descrição em texto, com um motor local offline, um
+servidor Stable Diffusion próprio ou um servidor compatível com a API da OpenAI.
+.PP
+Toda a IA roda no computador, sem internet. Os modelos vêm no pacote
+.B pixellab\-ia
+ou podem ser importados e baixados pela linha de comando.
+.SH LINHA DE COMANDO
+.TP
+.B info
+hardware, perfil de desempenho, modelos e IA do sistema encontrada.
+.TP
+.BR modelos ", " importar\-modelos " ARQUIVO, " baixar\-modelos
+lista, importa (.onnx, pasta, .tar ou o .deb pixellab\-ia) ou baixa os modelos.
+.TP
+.B formatos
+formatos que este computador abre e salva.
+.TP
+.B converter
+converte entre formatos; PSD e OpenRaster mantêm as camadas.
+.TP
+.BR remover\-fundo ", " remover\-texto ", " aprimorar ", " ampliar ", " ruido ", " reparar
+ferramentas de IA (veja as opções abaixo).
+.TP
+.BI efeito " NOME" ", " look " NOME" ", " comando " \(dqTEXTO\(dq"
+aplica um efeito, um look ou um pedido em português.
+.TP
+.B vetorizar
+gera SVG (\fB\-\-modo\fR color|poster|bw, \fB\-\-cores\fR, \fB\-\-detalhe\fR).
+.TP
+.B gerar
+cria uma imagem a partir de texto (\fB\-\-estilo\fR, \fB\-\-tamanho\fR).
+.PP
+Opções comuns:
+.B \-o
+arquivo ou pasta de saída;
+.B \-\-formato
+png, jpg, webp, tif, psd, ora, pdf, svg, avif…;
+.B \-\-qualidade
+10 a 100;
+.B \-\-bits
+8 ou 16;
+.B \-\-fator
+2 ou 4;
+.B \-\-forca
+0 a 100;
+.B \-\-precisao
+auto, fast ou max;
+.B \-\-mascara
+imagem com a área a reparar em branco;
+.B \-\-sensibilidade
+0 a 100;
+.BR \-\-sem\-logos .
+.SH FORMATOS
+Abre PNG, JPEG, WebP, TIFF (inclusive 16 bits), BMP, GIF, ICO, TGA, PPM, JPEG 2000,
+PSD/PSB e OpenRaster com camadas, Krita, HEIC/AVIF (com pillow\-heif ou libheif),
+RAW de câmera (rawpy, dcraw ou a prévia embutida), OpenEXR e HDR, SVG e PDF.
+Salva PNG e TIFF (8 ou 16 bits), JPEG, WebP, BMP, GIF, ICO, TGA, PPM, JPEG 2000, PDF,
+SVG vetorizado, PSD e OpenRaster com camadas, e AVIF/HEIC com pillow\-heif.
+Perfis de cor ICC são convertidos para sRGB; o EXIF é mantido.
+.SH SERVIÇO PARA A IA DO SISTEMA
+.B pixellab \-\-servico
+atende em 127.0.0.1:7433.
+.B GET /tools
+devolve as ferramentas no formato de chamada de funções e
+.B POST /run
+executa uma delas. Pedidos exigem
+.B Authorization: Bearer
+com o token de
+.I ~/.config/pixellab/service\-token
+e
+.BR "Content\-Type: application/json" .
+.SH ARQUIVOS
+.TP
+.I *.plab
+projeto em camadas do Editor.
+.TP
+.I *.plboard
+quadro do modo Quadro.
+.TP
+.I ~/.local/share/pixellab/
+edições de fotos, looks do usuário, quadros e modelos importados.
+.TP
+.I /usr/share/pixellab/models/
+modelos de IA do pacote pixellab\-ia.
+.SH VARIÁVEIS DE AMBIENTE
+.TP
+.B PIXELLAB_HOME
+pasta alternativa onde estão os arquivos do programa.
+.TP
+.B PIXELLAB_MODELS
+pasta adicional de modelos de IA.
+.TP
+.B PIXELLAB_GL
+1 ou 0: força ou desliga a aceleração da tela.
+.TP
+.B PIXELLAB_AI_BACKEND
+opencv: usa o OpenCV DNN mesmo com o ONNX Runtime instalado.
+.SH LICENÇA
+MIT. Modelos de IA: Apache\-2.0 (IS\-Net, U²\-Net\-p, PP\-OCRv3, LaMa) e
+BSD\-3\-Clause (Real\-ESRGAN).

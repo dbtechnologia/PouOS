@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=pouOS Apparence (fonds dynamiques)
+Exec=/usr/local/bin/pou-apparence --dynamique
+NoDisplay=true
+X-KDE-autostart-phase=2

@@ -1,0 +1,269 @@
+#!/bin/sh
+#
+# pou-session-setup — réglages par utilisateur à l'ouverture de session (pouOS).
+# Lancé par l'autostart XDG. Calcule l'échelle d'affichage à partir de la
+# taille physique de l'écran et applique le thème léger si nécessaire.
+# Ne touche à rien que l'utilisateur a réglé à la main
+# (~/.config/pou/manuel : ECHELLE=, THEME=).
+#
+set -u
+
+CFG="${XDG_CONFIG_HOME:-$HOME/.config}"
+POUCFG="$CFG/pou"
+mkdir -p "$POUCFG"
+# shellcheck disable=SC1090,SC1091
+[ -r "$POUCFG/manuel" ] && . "$POUCFG/manuel"
+# shellcheck disable=SC1091
+[ -r /var/db/pou/profil ] && . /var/db/pou/profil
+
+BUREAU="$(cat /usr/local/etc/pou/desktop 2>/dev/null || echo plasma)"
+
+# --- Services optionnels (retirés du démarrage automatique au build) -------
+OPT=/usr/local/share/pou/autostart-optionnel
+lancer_opt() { [ -f "$OPT/$1" ] && (sleep 4; sh -c "$(awk -F= '/^Exec=/ { sub(/^Exec=/, ""); print; exit }' "$OPT/$1")" >/dev/null 2>&1 &) & }
+case "${LANG:-}" in ja_*) lancer_opt org.fcitx.Fcitx5.desktop ;; esac
+[ "${VM:-}" = virtualbox ] && lancer_opt vboxclient.desktop
+# Indexation des fichiers : système installé seulement, en priorité basse
+if [ ! -f /etc/diskless ] && [ -f "$OPT/baloo_file.desktop" ]; then
+  (sleep 90; nice -n 15 baloo_file >/dev/null 2>&1 &) &
+fi
+
+# --- Échelle d'affichage ----------------------------------------------------
+# xrandr : "eDP-1 connected primary 1920x1080+0+0 ... 344mm x 194mm"
+if [ -z "${ECHELLE:-}" ] && command -v xrandr >/dev/null 2>&1; then
+  ECHELLE="$(xrandr --query | awk '
+    / connected/ && /mm x / {
+      for (i=1;i<=NF;i++) {
+        if ($i ~ /^[0-9]+x[0-9]+\+/) { split($i,r,/[x+]/); px=r[1] }
+        if ($i ~ /mm$/ && !w) { w=$i+0 }
+      }
+      if (w > 0 && px > 0) {
+        dpi = px / (w / 25.4)
+        if      (dpi < 120) s = "1"
+        else if (dpi < 150) s = "1.25"
+        else if (dpi < 190) s = "1.5"
+        else                s = "2"
+        print s; exit
+      }
+    }')"
+fi
+ECHELLE="${ECHELLE:-1}"
+DPI="$(echo "$ECHELLE" | awk '{ printf "%d", $1 * 96 }')"
+
+# --- Application ------------------------------------------------------------
+if [ "$BUREAU" = plasma ]; then
+  K=kwriteconfig6
+  $K --file kdeglobals --group KScreen --key ScaleFactor "$ECHELLE"
+  $K --file kcmfonts   --group General --key forceFontDPI "$DPI"
+  $K --file kdeglobals --group General --key font "Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+  if [ "${THEME_LEGER:-non}" = oui ]; then
+    $K --file kwinrc --group Plugins --key blurEnabled false
+    $K --file kwinrc --group Compositing --key AnimationSpeed 0
+  elif [ "${GFX_CLASSE:-normale}" = faible ]; then
+    # carte intégrée ancienne : animations conservées, flou temps réel coupé (cause des menus qui saccadent)
+    $K --file kwinrc --group Plugins --key blurEnabled false
+    $K --file kwinrc --group Plugins --key contrastEnabled false
+  else
+    $K --file kwinrc --group Plugins --key blurEnabled true
+  fi
+  # Stabilité du compositeur sur toutes les cartes : fluidité d'abord, aucun déchirement, ni fenêtre qui bloque la composition,
+  # pas de menus ou fenêtres fantômes quand on déplace une fenêtre.
+  $K --file kwinrc --group Compositing --key LatencyPolicy ForceSmoothness
+  $K --file kwinrc --group Compositing --key AllowTearing false
+  $K --file kwinrc --group Compositing --key WindowsBlockCompositing false
+  $K --file kwinrc --group Plugins --key wobblywindowsEnabled false
+  $K --file kwinrc --group Plugins --key fallapartEnabled false
+  $K --file kwinrc --group Windows --key BorderlessMaximizedWindows false
+  # Les menus et fenêtres secondaires restent attachés à leur fenêtre pendant le déplacement
+  $K --file kwinrc --group Windows --key FocusPolicy ClickToFocus
+  $K --file kwinrc --group Windows --key NextFocusPrefersMouse false
+  # Sans accélération 3D (pilotes de secours) : pas de composition OpenGL,
+  # cause classique d'écran noir avec seulement le curseur.
+  case "${GPU_DRIVER:-}" in
+    scfb|vesa) $K --file kwinrc --group Compositing --key Enabled false ;;
+    *)         $K --file kwinrc --group Compositing --key Enabled true
+               $K --file kwinrc --group Compositing --key Backend OpenGL ;;
+  esac
+  # Système Live : l'utilisateur n'a pas de mot de passe, l'écran ne doit
+  # donc jamais se verrouiller tout seul (impossible à déverrouiller).
+  if [ -f /etc/diskless ]; then
+    $K --file kscreenlockerrc --group Daemon --key Autolock false
+    $K --file kscreenlockerrc --group Daemon --key LockOnResume false
+  fi
+  # Raccourcis façon Mac : Meta = Cmd
+  #   Meta+Alt+Échap  Forcer à quitter   Meta+Ctrl+Q  Verrouiller l'écran
+  $K --file kglobalshortcutsrc --group services --group pou-forcer.desktop --key _launch "Meta+Alt+Esc"
+  # Clavier : disposition choisie (au démarrage ou à l'installation), appliquée
+  # aussi à Plasma pour qu'elle ne revienne pas en « us »
+  XKB=$(sed -n 's/.*XkbLayout" "\([^"]*\)".*/\1/p' /etc/X11/xorg.conf.d/10-pou-clavier.conf 2>/dev/null)
+  if [ -n "$XKB" ]; then
+    setxkbmap "$XKB" 2>/dev/null
+    $K --file kxkbrc --group Layout --key LayoutList "$XKB"
+    $K --file kxkbrc --group Layout --key Use true
+  fi
+  # Raccourcis des fenêtres façon Mac (Meta = Cmd). Si KWin les a enregistrés
+  # vides (« none »), on les réécrit et on relance le gestionnaire de raccourcis.
+  if [ ! -f "$POUCFG/raccourcis-appliques" ] || grep -q '^Window Close=none' "$HOME/.config/kglobalshortcutsrc" 2>/dev/null; then
+    /usr/local/bin/python3.12 - "$HOME/.config/kglobalshortcutsrc" /usr/local/share/pou/raccourcis-mac.ini <<'PY'
+import configparser, sys
+def lire(f):
+    c = configparser.RawConfigParser(strict=False, interpolation=None); c.optionxform = str
+    try: c.read(f, encoding="utf-8")
+    except Exception: pass
+    return c
+u, m = lire(sys.argv[1]), lire(sys.argv[2])
+for sec in m.sections():
+    if not u.has_section(sec): u.add_section(sec)
+    for k, v in m.items(sec): u.set(sec, k, v)
+with open(sys.argv[1], "w", encoding="utf-8") as f:
+    u.write(f, space_around_delimiters=False)
+PY
+    touch "$POUCFG/raccourcis-appliques"
+    ( pkill -x kglobalacceld; sleep 1; /usr/local/lib/libexec/kglobalacceld >/dev/null 2>&1 & ) 
+    ( sleep 4; qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 ) &
+  fi
+  # Recherche façon Spotlight : Meta+Espace (KRunner) ; Texte en direct : Meta+Maj+T
+  $K --file kglobalshortcutsrc --group services --group org.kde.krunner.desktop --key _launch "Meta+Space\tAlt+Space\tAlt+F2,Alt+Space,KRunner"
+  $K --file kglobalshortcutsrc --group services --group pou-texte.desktop --key _launch "Meta+Shift+T"
+  # Indexation des fichiers (système installé ; en Live, rien n'est conservé)
+  if [ ! -f /etc/diskless ]; then
+    $K --file baloofilerc --group "Basic Settings" --key Indexing-Enabled true
+    $K --file baloofilerc --group General --key "only basic indexing" false
+    $K --file baloofilerc --group General --key "index hidden folders" false
+  else
+    $K --file baloofilerc --group "Basic Settings" --key Indexing-Enabled false
+  fi
+  $K --file kglobalshortcutsrc --group ksmserver --key "Lock Session" "Meta+Ctrl+Q,Meta+L,Lock Session"
+  $K --file kglobalshortcutsrc --group services --group pou-enregistreur.desktop --key _launch "Meta+Shift+5"
+  # Touches volume / luminosité / micro : gérées par pou-touches (avec affichage à l'écran), libérées ici pour qu'il puisse les saisir
+  for k in decrease_volume increase_volume decrease_volume_small increase_volume_small mute mic_mute; do
+    $K --file kglobalshortcutsrc --group kmix --key "$k" "none,none,"
+  done
+  for k in "Decrease Screen Brightness" "Increase Screen Brightness" "Decrease Screen Brightness Small" "Increase Screen Brightness Small"; do
+    $K --file kglobalshortcutsrc --group org_kde_powerdevil --key "$k" "none,none,"
+  done
+  if [ ! -f "$POUCFG/touches-liberees" ]; then
+    mkdir -p "$POUCFG"; touch "$POUCFG/touches-liberees"
+    ( pkill -x kglobalacceld; sleep 1; /usr/local/lib/libexec/kglobalacceld >/dev/null 2>&1 & )
+  fi
+  # Disposition pouOS (barre de menus en haut, Dock en bas) au premier lancement
+  if [ ! -f "$POUCFG/disposition-appliquee" ]; then
+    i=0
+    while [ $i -lt 20 ]; do
+      qdbus6 org.kde.plasmashell /PlasmaShell >/dev/null 2>&1 && break
+      sleep 1; i=$((i + 1))
+    done
+    if qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript \
+         "$(cat /usr/local/share/pou/plasma-disposition.js)"; then
+      touch "$POUCFG/disposition-appliquee"
+    else
+      # Ordinateur lent (clé USB, vieux PC) : Plasma publie l'objet /PlasmaShell bien avant que la méthode evaluateScript soit
+      # prête, et la disposition n'était alors jamais appliquée. On réessaie l'application elle-même, en arrière-plan,
+      # toutes les 5 s pendant 10 minutes. La disposition (plasma-disposition.js) n'est pas modifiée.
+      (
+        j=0
+        while [ $j -lt 120 ]; do
+          sleep 5; j=$((j + 1))
+          if qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript \
+               "$(cat /usr/local/share/pou/plasma-disposition.js)" >/dev/null 2>&1; then
+            touch "$POUCFG/disposition-appliquee"; break
+          fi
+        done
+      ) &
+    fi
+  fi
+  # Couleur d'accentuation pouOS (indigo) : sans elle, la sélection des listes
+  # est presque blanche avec du texte blanc (illisible). Bloc indépendant de la
+  # disposition : celle-ci peut être rejouée si Plasma redémarre pendant l'installation.
+  if [ ! -f "$POUCFG/apparence-appliquee" ]; then
+    $K --file kdeglobals --group General --key AccentColor "90,100,216"
+    $K --file kdeglobals --group General --key accentColorFromWallpaper false
+    plasma-apply-colorscheme BreezeLight >/dev/null 2>&1
+    plasma-apply-colorscheme --accent-color "#5A64D8" >/dev/null 2>&1
+    # Boutons des fenêtres à gauche comme sur Mac
+    $K --file kwinrc --group org.kde.kdecoration2 --key ButtonsOnLeft XIA
+    $K --file kwinrc --group org.kde.kdecoration2 --key ButtonsOnRight ""
+    qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1
+    touch "$POUCFG/apparence-appliquee"
+  fi
+  # Menu du pou : ses éléments (favoris KDE, gérés par kactivitymanagerd)
+  if [ ! -f "$POUCFG/favoris-appliques" ]; then
+    LIEN="qdbus6 org.kde.ActivityManager /ActivityManager/Resources/Linking org.kde.ActivityManager.ResourcesLinking"
+    AG=org.kde.plasma.favorites.applications
+    for r in preferred://browser preferred://filemanager applications:org.kde.dolphin.desktop \
+             applications:firefox.desktop applications:pou-reglages.desktop applications:systemsettings.desktop \
+             applications:org.kde.kontact.desktop applications:writer.desktop applications:libreoffice-writer.desktop; do
+      $LIEN.UnlinkResourceFromActivity "$AG" "$r" ":global" >/dev/null 2>&1
+      $LIEN.UnlinkResourceFromActivity "$AG" "$r" ":any" >/dev/null 2>&1
+    done
+    ok=1
+    for r in pou-apropos pou-reglages pou-reglages-reseau pou-reglages-bluetooth pou-forcer pou-boutique pou-mise-a-jour pou-canivete-choisir; do
+      $LIEN.LinkResourceToActivity "$AG" "applications:$r.desktop" ":global" >/dev/null 2>&1 || ok=0
+    done
+    [ $ok = 1 ] && touch "$POUCFG/favoris-appliques"
+  fi
+  # Menu Réseau : lancé quand la barre du haut est stable (après un éventuel
+  # redémarrage de Plasma), sinon son icône n'apparaîtrait pas
+  delai=12
+  ( sleep $delai; pkill -f /usr/local/bin/pou-reseau; exec /usr/local/bin/pou-reseau >/dev/null 2>&1 ) &
+  # Bureau prêt : fin du démarrage à pleine puissance, profil dynamique
+  (sleep 45; doas -n /usr/local/libexec/pou-perf dynamique >/dev/null 2>&1) &
+  # Gardien : si le bureau n'est toujours pas là après un démarrage lent
+  # (clé USB, vieux PC) ou un plantage, on le relance, une fois par minute.
+  (
+    sleep 120
+    for essai in 1 2 3; do
+      if ! pgrep -x plasmashell >/dev/null 2>&1; then
+        echo "$(date) plasmashell absent, relance $essai" >> "$POUCFG/gardien.log"
+        plasmashell >>"$POUCFG/plasmashell.log" 2>&1 &
+      fi
+      sleep 60
+    done
+  ) &
+  # Thème clair/sombre : clair par défaut, l'utilisateur change dans Réglages
+  case "${THEME:-clair}" in
+    sombre) plasma-apply-colorscheme BreezeDark >/dev/null 2>&1
+            ;;
+    *)      plasma-apply-colorscheme BreezeLight >/dev/null 2>&1 ;;
+  esac
+  # Icône du menu : toujours l'icône recolorable (anciens profils : PNG fixe)
+  (
+    i=0
+    while [ $i -lt 30 ]; do
+      qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript \
+        'panels().forEach(function(p){p.widgets("org.kde.plasma.kickoff").forEach(function(w){w.currentConfigGroup=["General"];if(w.readConfig("icon","")!="pou-louse-symbolic"){w.writeConfig("icon","pou-louse-symbolic");w.reloadConfig();}});});' \
+        >/dev/null 2>&1 && break
+      i=$((i + 1)); sleep 4
+    done
+  ) &
+else
+  # Xfce (édition Légère)
+  xfconf-query -c xsettings -p /Xft/DPI -n -t int -s "$DPI"
+  xfconf-query -c xsettings -p /Gtk/FontName -n -t string -s "Inter 10"
+  case "${THEME:-clair}" in
+    sombre) xfconf-query -c xsettings -p /Net/ThemeName -n -t string -s "Adwaita-dark" ;;
+    *)      xfconf-query -c xsettings -p /Net/ThemeName -n -t string -s "Adwaita" ;;
+  esac
+  pgrep -u "$(id -u)" -x plank >/dev/null || (plank >/dev/null 2>&1 &)
+fi
+
+# Écrans : détection automatique des moniteurs (HDMI, DisplayPort, DVI, VGA, USB-C), meilleur mode, son vers l'écran
+pkill -u "$(id -u)" -f "pou-ecrans surveiller" 2>/dev/null
+(/usr/local/bin/pou-ecrans surveiller >/dev/null 2>&1 &)
+
+# Assistant pouOS (accueil ou installation) sur le système Live
+if [ -f /etc/diskless ] && [ -x /usr/local/bin/pouos-assistant ]; then
+  # Langue changée depuis l'installateur : la session s'est rouverte, l'installateur revient (1re étape)
+  if [ -f "$POUCFG/reprise-installateur" ]; then
+    rm -f "$POUCFG/reprise-installateur"
+    (sleep 6; /usr/local/bin/pouos-assistant --installer >/dev/null 2>&1 &) &
+    exit 0
+  fi
+  case "$(kenv -q pou.mode)" in
+    installer) (sleep 6; /usr/local/bin/pouos-assistant --installer >/dev/null 2>&1 &) & ;;
+    texte) ;;
+    *) [ -f "$POUCFG/accueil-vu" ] || (sleep 6; /usr/local/bin/pouos-assistant >/dev/null 2>&1 &) & ;;
+  esac
+fi
+
+exit 0

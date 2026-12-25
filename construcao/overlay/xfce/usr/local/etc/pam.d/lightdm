@@ -1,0 +1,22 @@
+#
+# PAM configuration for the "lightdm" service
+#
+
+# auth
+auth		sufficient	pam_self.so		no_warn
+auth		include		system
+# pouOS : trousseau (mots de passe des comptes Internet) déverrouillé à la connexion
+auth		optional	/usr/local/lib/security/pam_gnome_keyring.so
+
+# account
+account		requisite	pam_securetty.so
+account		required	pam_nologin.so
+account		include		system
+
+# session
+session		include		system
+session		optional	/usr/local/lib/security/pam_gnome_keyring.so auto_start
+
+# password
+password	optional	/usr/local/lib/security/pam_gnome_keyring.so
+password	include		system

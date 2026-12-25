@@ -1,0 +1,18 @@
+#!/bin/sh
+# PROVIDE: pou_perf
+# REQUIRE: LOGIN powerd
+# KEYWORD: nojail shutdown
+#
+# Gouverneur de performance temps réel (pou-gouverneur) : puissance maximale au démarrage,
+# puis performance dynamique selon l'usage réel (USB/SD, Internet, disque, calcul, audio, mémoire).
+. /etc/rc.subr
+name=pou_perf
+rcvar=pou_perf_enable
+: ${pou_perf_enable:=YES}
+pidfile=/var/run/pou_gouverneur.pid
+command=/usr/sbin/daemon
+command_args="-f -P $pidfile -r /usr/local/sbin/pou-gouverneur demon"
+procname=daemon
+start_precmd="rm -f /var/run/pou-session-prete"
+load_rc_config $name
+run_rc_command "$1"

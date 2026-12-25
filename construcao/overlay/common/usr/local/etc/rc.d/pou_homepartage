@@ -1,0 +1,18 @@
+#!/bin/sh
+#
+# PROVIDE: pou_homepartage
+# REQUIRE: FILESYSTEMS pou_persist
+# BEFORE: LOGIN
+# KEYWORD: nojail shutdown
+#
+# pouOS — dossier personnel partagé (volume ext2 « POUHOME » sur un disque externe) : monté au
+# démarrage, avant l'écran de connexion, par-dessus le dossier personnel du compte concerné.
+# Sans volume POUHOME branché : rien n'est fait (aucun délai au démarrage).
+. /etc/rc.subr
+name=pou_homepartage
+rcvar=pou_homepartage_enable
+: ${pou_homepartage_enable:=YES}
+start_cmd="/usr/local/libexec/pou-home-aide demarrer"
+stop_cmd="/usr/local/libexec/pou-home-aide stopper"
+load_rc_config $name
+run_rc_command "$1"

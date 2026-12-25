@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.pixellab.PixelLab</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>PixelLab</name>
+  <summary>Image editor, photo developer, infinite board and image creator</summary>
+  <summary xml:lang="pt_BR">Editor de imagens, revelador de fotos, quadro infinito e criador de imagens</summary>
+  <description>
+    <p xml:lang="pt_BR">PixelLab reúne em um só aplicativo edição em camadas, revelação de fotos não destrutiva
+    com looks e edição em lote, um quadro infinito para organizar ideias e a criação de imagens a partir
+    de uma descrição em texto. As ferramentas inteligentes rodam no seu computador, sem internet.</p>
+    <p>PixelLab combines layered image editing, non-destructive photo development with presets and batch
+    editing, an infinite whiteboard and text-to-image creation in a single application.</p>
+  </description>
+  <launchable type="desktop-id">pixellab.desktop</launchable>
+  <categories>
+    <category>Graphics</category>
+    <category>Photography</category>
+  </categories>
+  <releases>
+    <release version="2.0.0" date="2026-12-08"/>
+    <release version="1.0.0" date="2026-12-07"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

@@ -1,0 +1,25 @@
+[Desktop Entry]
+Type=Application
+Exec=/usr/local/bin/pou-disques
+Icon=drive-harddisk
+Terminal=false
+Categories=System;Utility;Settings;HardwareSettings;
+Keywords=disk;partition;format;usb;sd;disque;disco;
+Name=Utilitaire de disque
+Name[pt_BR]=Utilitário de Disco
+Name[pt]=Utilitário de Disco
+Name[es]=Utilidad de Discos
+Name[it]=Utility Disco
+Name[de]=Festplattendienstprogramm
+Name[pl]=Narzędzie dyskowe
+Name[ja]=ディスクユーティリティ
+Name[en]=Disk Utility
+Comment=Disques internes et externes, clés USB et cartes mémoire : monter, formater, partitionner
+Comment[pt_BR]=Discos internos e externos, pendrives e cartões de memória: montar, formatar, particionar
+Comment[pt]=Discos internos e externos, pens USB e cartões de memória: montar, formatar, particionar
+Comment[es]=Discos internos y externos, memorias USB y tarjetas: montar, formatear, particionar
+Comment[it]=Dischi interni ed esterni, chiavette USB e schede di memoria: montare, formattare, partizionare
+Comment[de]=Interne und externe Laufwerke, USB-Sticks und Speicherkarten: einhängen, formatieren, partitionieren
+Comment[pl]=Dyski wewnętrzne i zewnętrzne, pendrive’y i karty pamięci: montowanie, formatowanie, partycjonowanie
+Comment[ja]=内蔵・外付けディスク、USB メモリ、メモリーカードのマウント、フォーマット、パーティション作成
+Comment[en]=Internal and external disks, USB drives and memory cards: mount, format, partition

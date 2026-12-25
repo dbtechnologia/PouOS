@@ -1,0 +1,24 @@
+#!/bin/sh
+
+# PROVIDE: pou_compat
+# REQUIRE: linux FILESYSTEMS
+# BEFORE: LOGIN
+# KEYWORD: nojail
+
+# pouOS : couche Linux (Canivete) prête dès le démarrage, sans connexion Internet.
+. /etc/rc.subr
+
+name=pou_compat
+rcvar=pou_compat_enable
+start_cmd="pou_compat_start"
+stop_cmd=":"
+
+pou_compat_start()
+{
+	[ -x /compat/debian/bin/sh ] || return 0
+	/usr/local/sbin/pou-compat-setup --local >/var/log/pou-compat.log 2>&1 || true
+}
+
+load_rc_config $name
+: ${pou_compat_enable:="YES"}
+run_rc_command "$1"

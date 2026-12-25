@@ -1,0 +1,207 @@
+#!/usr/local/bin/python3.12
+"""pou-touches — teclas de volume e de brilho do teclado (64 bits Plasma e 32 bits XFCE).
+
+Escuta as teclas multimídia do teclado (XF86AudioRaiseVolume, XF86AudioLowerVolume,
+XF86AudioMute, XF86AudioMicMute, XF86MonBrightnessUp, XF86MonBrightnessDown) e:
+  - volume : PulseAudio/PipeWire quando está ativo (pactl), senão o mixer do FreeBSD ;
+  - brilho : backlight(8) (placas Intel/AMD com drm) ou ACPI (acpi_video), via doas ;
+  - mostra o nível na tela (indicador como no Mac).
+Leve: só acorda quando uma dessas teclas é pressionada (XGrabKey, sem consulta periódica).
+Lançado na abertura da sessão (xdg/autostart/pou-touches.desktop).
+"""
+import ctypes, time, ctypes.util, os, re, shutil, subprocess, sys
+
+LANGUES = ["fr", "ptbr", "pt", "es", "it", "de", "pl", "ja", "en"]
+TXT = {"volume": ["Volume", "Volume", "Volume", "Volumen", "Volume", "Lautstärke", "Głośność", "音量", "Volume"],
+       "muet": ["Son coupé", "Som desligado", "Som desligado", "Silencio", "Muto", "Stumm", "Wyciszono", "ミュート", "Muted"],
+       "micro": ["Micro coupé", "Microfone desligado", "Microfone desligado", "Micrófono silenciado", "Microfono muto", "Mikrofon stumm", "Mikrofon wyciszony", "マイクミュート", "Mic muted"],
+       "micro_on": ["Micro activé", "Microfone ligado", "Microfone ligado", "Micrófono activado", "Microfono attivo", "Mikrofon an", "Mikrofon włączony", "マイクオン", "Mic on"],
+       "lum": ["Luminosité", "Brilho", "Brilho", "Brillo", "Luminosità", "Helligkeit", "Jasność", "明るさ", "Brightness"]}
+AIDE = ["doas", "-n", "/usr/local/libexec/pou-luminosite-aide"]
+
+
+def langue():
+    for v in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        l = os.environ.get(v, "")
+        if l:
+            l = l.split(".")[0]
+            if l.startswith("pt_BR"):
+                return "ptbr"
+            if l[:2] in LANGUES:
+                return l[:2]
+    return "fr"
+
+
+LNG = langue()
+
+
+def t(c):
+    return TXT[c][LANGUES.index(LNG)]
+
+
+def sh(*a, timeout=4):
+    try:
+        return subprocess.run(list(a), capture_output=True, text=True, timeout=timeout).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def osd(titre, icone, valeur=None):
+    """Indicateur à l'écran (Plasma et xfce4-notifyd affichent une barre de niveau avec l'indice « value »)."""
+    cmd = ["notify-send", "-a", "pouOS", "-i", icone, "-t", "1200", "-h", "string:x-canonical-private-synchronous:pou-osd",
+           "-h", "string:synchronous:pou-osd", "-u", "low"]
+    if valeur is not None:
+        cmd += ["-h", "int:value:%d" % max(0, min(100, int(valeur)))]
+    cmd += [titre + ("" if valeur is None else "  %d %%" % int(valeur))]
+    try:
+        subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
+
+
+# ------------------------------------------------------------------ volume
+def pulse():
+    return bool(shutil.which("pactl")) and sh("pactl", "info", timeout=2).strip() != ""
+
+
+def volume(delta=None, muet=False):
+    if pulse():
+        if muet:
+            sh("pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle")
+        else:
+            sh("pactl", "set-sink-mute", "@DEFAULT_SINK@", "0")
+            sh("pactl", "set-sink-volume", "@DEFAULT_SINK@", "%+d%%" % delta)
+            v = sh("pactl", "get-sink-volume", "@DEFAULT_SINK@")
+            m = re.search(r"(\d+)%", v)
+            if m and int(m.group(1)) > 100:
+                sh("pactl", "set-sink-volume", "@DEFAULT_SINK@", "100%")
+        out = sh("pactl", "get-sink-volume", "@DEFAULT_SINK@")
+        m = re.search(r"(\d+)%", out)
+        niveau = int(m.group(1)) if m else 0
+        coupe = "yes" in sh("pactl", "get-sink-mute", "@DEFAULT_SINK@")
+    else:
+        if muet:
+            sh("mixer", "vol.mute=^")
+        else:
+            sh("mixer", "vol.mute=0")
+            sh("mixer", "vol.volume=%+d%%" % delta)
+        out = sh("mixer", "-o", "vol")
+        m = re.search(r"vol\.volume=([0-9.]+)", out)
+        niveau = round(float(m.group(1)) * 100) if m else 0
+        coupe = "vol.mute=1" in out
+    if coupe:
+        osd(t("muet"), "audio-volume-muted", 0)
+    else:
+        icone = "audio-volume-low" if niveau < 34 else "audio-volume-medium" if niveau < 67 else "audio-volume-high"
+        osd(t("volume"), icone, niveau)
+
+
+def micro():
+    if pulse():
+        sh("pactl", "set-source-mute", "@DEFAULT_SOURCE@", "toggle")
+        coupe = "yes" in sh("pactl", "get-source-mute", "@DEFAULT_SOURCE@")
+    else:
+        sh("mixer", "mic.mute=^")
+        coupe = "mic.mute=1" in sh("mixer", "-o", "mic")
+    osd(t("micro") if coupe else t("micro_on"), "microphone-sensitivity-muted" if coupe else "audio-input-microphone")
+
+
+# ------------------------------------------------------------------ brilho
+def luminosite(sens):
+    out = sh(*AIDE, "plus" if sens > 0 else "moins")
+    m = re.search(r"(\d+)", out)
+    osd(t("lum"), "display-brightness", int(m.group(1)) if m else None)
+
+
+# ------------------------------------------------------------------ X11 (ctypes, sans dépendance)
+class XKeyEvent(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("send_event", ctypes.c_int),
+                ("display", ctypes.c_void_p), ("window", ctypes.c_ulong), ("root", ctypes.c_ulong),
+                ("subwindow", ctypes.c_ulong), ("time", ctypes.c_ulong), ("x", ctypes.c_int), ("y", ctypes.c_int),
+                ("x_root", ctypes.c_int), ("y_root", ctypes.c_int), ("state", ctypes.c_uint),
+                ("keycode", ctypes.c_uint), ("same_screen", ctypes.c_int)]
+
+
+class XEvent(ctypes.Union):
+    _fields_ = [("type", ctypes.c_int), ("xkey", XKeyEvent), ("pad", ctypes.c_long * 24)]
+
+
+ERREUR = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+ECHECS = [0]
+
+
+def _erreur(d, e):                         # touche déjà prise par le bureau : on note l'échec (pas de plantage)
+    ECHECS[0] += 1
+    return 0
+
+
+ignorer = ERREUR(_erreur)
+
+ACTIONS = {
+    "XF86AudioRaiseVolume": lambda: volume(5),
+    "XF86AudioLowerVolume": lambda: volume(-5),
+    "XF86AudioMute": lambda: volume(muet=True),
+    "XF86AudioMicMute": micro,
+    "XF86MonBrightnessUp": lambda: luminosite(1),
+    "XF86MonBrightnessDown": lambda: luminosite(-1),
+}
+
+
+def main(a):
+    if len(a) > 1:                         # test / raccourci : pou-touches volume+|volume-|muet|micro|lum+|lum-
+        {"volume+": lambda: volume(5), "volume-": lambda: volume(-5), "muet": lambda: volume(muet=True),
+         "micro": micro, "lum+": lambda: luminosite(1), "lum-": lambda: luminosite(-1)}.get(a[1], lambda: print(__doc__))()
+        return 0
+    x = ctypes.CDLL(ctypes.util.find_library("X11") or "libX11.so.6")
+    x.XOpenDisplay.restype = ctypes.c_void_p
+    x.XOpenDisplay.argtypes = [ctypes.c_char_p]
+    x.XDefaultRootWindow.restype = ctypes.c_ulong
+    x.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+    x.XStringToKeysym.restype = ctypes.c_ulong
+    x.XStringToKeysym.argtypes = [ctypes.c_char_p]
+    x.XKeysymToKeycode.restype = ctypes.c_ubyte
+    x.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    x.XGrabKey.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_uint, ctypes.c_ulong, ctypes.c_int, ctypes.c_int, ctypes.c_int]
+    x.XNextEvent.argtypes = [ctypes.c_void_p, ctypes.POINTER(XEvent)]
+    x.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    x.XSetErrorHandler(ignorer)
+    d = x.XOpenDisplay(None)
+    if not d:
+        print("pou-touches : pas d'affichage X"); return 1
+    racine = x.XDefaultRootWindow(d)
+    codes = {}
+    for nom, action in ACTIONS.items():
+        kc = x.XKeysymToKeycode(d, x.XStringToKeysym(nom.encode()))
+        if not kc:
+            continue
+        codes[kc] = action
+
+    def saisir():
+        ECHECS[0] = 0
+        for kc in codes:
+            # avec et sans Verr.Num / Verr.Maj (sinon la touche ne marche pas quand l'un d'eux est actif)
+            for mod in (0, 0x10, 0x2, 0x12):
+                x.XGrabKey(d, kc, mod, racine, 1, 1, 1)
+        x.XSync(d, 0)
+        return ECHECS[0] == 0
+
+    # au début de la session, le bureau peut encore tenir ces touches (il les libère après avoir relu sa
+    # configuration) : nouvel essai toutes les 5 s pendant 3 minutes
+    for _ in range(36):
+        if saisir():
+            break
+        time.sleep(5)
+    ev = XEvent()
+    while True:
+        x.XNextEvent(d, ctypes.byref(ev))
+        if ev.type == 2:                   # KeyPress
+            f = codes.get(ev.xkey.keycode)
+            if f:
+                try:
+                    f()
+                except Exception:          # noqa: BLE001 — une touche ne doit jamais arrêter le service
+                    pass
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -1,0 +1,13 @@
+pkgversion=1.0.16.4
+origin=audio/swh-lv2
+
+Name: swh-lv2
+Description: SWH Plugins in LV2 format
+Version: 1.0.16.4
+License: GPLv2
+Maintainer: yuri@FreeBSD.org
+URL: http://plugin.org.uk/
+Source: https://codeload.github.com/swh/lv2/tar.gz/1.0.16-4-g1aa77e5?dummy=/swh-lv2-1.0.16-4-g1aa77e5_GH0.tar.gz
+Requires: fftw3-float
+FreeBSD-Pkgversion: 1.0.16.4
+FreeBSD-Origin: audio/swh-lv2

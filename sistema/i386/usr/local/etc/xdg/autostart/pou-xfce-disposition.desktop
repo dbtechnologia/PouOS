@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=pouOS disposition
+Exec=/usr/local/bin/pou-xfce-disposition
+OnlyShowIn=XFCE;
+X-GNOME-Autostart-enabled=true
+NoDisplay=true

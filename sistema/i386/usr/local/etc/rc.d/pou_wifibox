@@ -1,0 +1,16 @@
+#!/bin/sh
+# PROVIDE: pou_wifibox
+# REQUIRE: FILESYSTEMS pou_persist
+# BEFORE: wifibox netif
+# KEYWORD: nojail
+#
+# pouOS — Wi-Fi Broadcom & co. (sans pilote FreeBSD) via Wifibox : voir libexec/pou-wifibox-auto.
+. /etc/rc.subr
+name=pou_wifibox
+rcvar=pou_wifibox_enable
+: ${pou_wifibox_enable:=YES}
+start_cmd=pou_wifibox_start
+stop_cmd=":"
+pou_wifibox_start() { /usr/local/libexec/pou-wifibox-auto || true; }
+load_rc_config $name
+run_rc_command "$1"

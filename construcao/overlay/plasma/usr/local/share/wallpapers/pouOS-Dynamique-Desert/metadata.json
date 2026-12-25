@@ -1,0 +1,13 @@
+{
+ "KPlugin": {
+  "Id": "pouOS-Dynamique-Desert",
+  "Name": "Désert (dynamique)",
+  "Authors": [
+   {
+    "Name": "Projet pouOS"
+   }
+  ],
+  "License": "CC0-1.0"
+ },
+ "X-pouOS-Dynamique": "Desert"
+}

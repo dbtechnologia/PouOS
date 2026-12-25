@@ -1,0 +1,6 @@
+pixellab-ia (2.0.0) stable; urgency=medium
+
+  * Primeira versão: IS-Net, U2-Net-p, PP-OCRv3 (detecção), LaMa e
+    Real-ESRGAN em ONNX, para uso offline pelo PixelLab 2.0.
+
+ -- PixelLab <pixellab@example.org>  Tue, 08 Dec 2026 18:00:00 -0300

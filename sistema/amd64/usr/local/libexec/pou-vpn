@@ -1,0 +1,406 @@
+#!/bin/sh
+# pouOS — VPN en un clic (appelé via doas par le menu Réseau).
+#
+#   pou-vpn connecter [riseup|FICHIER.ovpn|FICHIER.conf]   (défaut : riseup)
+#   pou-vpn deconnecter
+#   pou-vpn etat            -> « connecte <serveur> » | « connexion » | « deconnecte »
+#   pou-vpn coupure on|off  coupure de sécurité : sans VPN, rien ne sort (pf)
+#   pou-vpn importer FICHIER   ajoute une configuration (.ovpn OpenVPN, .conf WireGuard)
+#   pou-vpn liste           configurations disponibles
+#   pou-vpn connecter tor   tout le système passe par Tor (VPN Tor) ; pou-vpn ponts obfs4|snowflake|meek|aucun
+#   pou-vpn pays [cache]    pays disponibles (VPN Gate) : « XX|Nom|nombre de serveurs » ; « cache » = sans réseau
+#   pou-vpn connecter pays:XX   connexion automatique au meilleur serveur public de ce pays (VPN Gate)
+#
+# Riseup VPN : gratuit, sans compte (https://riseup.net/vpn). Le certificat
+# client (valable 90 jours) et la liste des serveurs viennent de l'API publique
+# de Riseup ; ils sont renouvelés automatiquement à chaque connexion.
+# Proton VPN, Mullvad, etc. : téléchargez le fichier .ovpn ou WireGuard .conf
+# depuis votre compte, puis « Importer ».
+set -u
+D=/var/db/pou/vpn
+RUN=/var/run/pou-vpn
+API=https://api.black.riseup.net
+mkdir -p "$D/configs" "$RUN"; chmod 700 "$D"
+
+log() { echo "$(date '+%F %T') $*" >> /var/log/pou-vpn.log; }
+
+passerelle_de() {   # premier « remote » d'un .ovpn ou Endpoint d'un .conf WireGuard
+  awk '/^remote / {print $2; exit} /^Endpoint/ {split($3,a,":"); print a[1]; exit}' "$1"
+}
+
+coupure() {
+  # En mode Tor, les règles Tor bloquent déjà tout ce qui ne passe pas par Tor
+  if [ -f "$RUN/tor.pid" ] && kill -0 "$(cat "$RUN/tor.pid")" 2>/dev/null; then
+    [ "$1" = on ] && touch "$D/coupure" || rm -f "$D/coupure"; return 0
+  fi
+  if [ "$1" = on ]; then
+    touch "$D/coupure"
+    gw="$(cat "$RUN/passerelle" 2>/dev/null)"
+    {
+      echo "pass out quick on lo0 all"
+      echo "pass out quick on { tun0 tun1 wg0 } all keep state"
+      echo "pass out quick proto udp from any port 68 to any port 67"
+      echo "pass out quick proto { tcp udp } to any port 53 keep state"   # résolution du serveur VPN
+      [ -n "$gw" ] && echo "pass out quick to $gw keep state"
+      echo "pass out quick to { 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 } keep state"  # réseau local
+      echo "block out quick log all"
+    } | pfctl -a pou/vpn -f - 2>/dev/null
+  else
+    rm -f "$D/coupure"
+    pfctl -a pou/vpn -F rules 2>/dev/null
+  fi
+}
+
+riseup_config() {
+  t="$(mktemp -d)"
+  # Autorité de Riseup (le site public a un certificat reconnu), puis l'API signée par elle
+  fetch -q -T 20 -o "$t/ca.crt" https://black.riseup.net/ca.crt || { echo "erreur reseau"; return 1; }
+  fetch -q -T 20 --ca-cert="$t/ca.crt" -o "$t/client.pem" "$API/3/cert" || { echo "erreur certificat"; return 1; }
+  fetch -q -T 20 --ca-cert="$t/ca.crt" -o "$t/eip.json" "$API/3/config/eip-service.json" || { echo "erreur serveurs"; return 1; }
+  fetch -q -T 10 --ca-cert="$t/ca.crt" -o "$t/geo.json" "$API:9001/json" 2>/dev/null || true
+  /usr/local/bin/python3.12 - "$t" > "$D/configs/riseup.ovpn" <<'PY'
+import json, sys
+t = sys.argv[1]
+eip = json.load(open(f"{t}/eip.json"))
+try:
+    ordre = json.load(open(f"{t}/geo.json")).get("gateways", [])
+except Exception:
+    ordre = []
+gws = []
+for g in eip["gateways"]:
+    for tr in g["capabilities"].get("transport", []):
+        if tr.get("type") == "openvpn":
+            gws.append((g["host"], g["ip_address"], tr.get("protocols", ["udp"]), tr.get("ports", ["1194"])))
+gws.sort(key=lambda g: ordre.index(g[0]) if g[0] in ordre else 999)
+pem = open(f"{t}/client.pem").read()
+import re
+cle = re.search(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----", pem, re.S).group(0)
+cert = re.search(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", pem, re.S).group(0)
+print("# pouOS - Riseup VPN (genere automatiquement)")
+print("client\ndev tun\nnobind\npersist-key\npersist-tun\nverb 3")
+print("remote-cert-tls server\nauth-nocache\nconnect-retry 3 10\nresolv-retry 30")
+OBSOLETES = {"tun-ipv6"}            # refusées par OpenVPN 2.6+
+for k, v in eip.get("openvpn_configuration", {}).items():
+    if k in OBSOLETES:
+        continue
+    if k == "cipher":               # OpenVPN 2.6+ : négociation des algorithmes
+        print(f"data-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305:{v}")
+        print(f"data-ciphers-fallback {v}")
+        continue
+    if v is True or v == "true":
+        print(k)
+    elif v not in (False, "false", None, ""):
+        print(k, v)
+for host, ip, protos, ports in gws[:6]:
+    port = "1194" if "1194" in ports else ports[0]
+    for p in sorted(protos, key=lambda x: x != "udp"):   # UDP d'abord (plus rapide)
+        print(f"remote {ip} {port} {p}")
+print("<ca>\n" + open(f"{t}/ca.crt").read().strip() + "\n</ca>")
+print("<cert>\n" + cert.strip() + "\n</cert>")
+print("<key>\n" + cle.strip() + "\n</key>")
+PY
+  rc=$?
+  rm -rf "$t"
+  [ $rc -eq 0 ] || { echo "erreur configuration"; return 1; }
+  chmod 600 "$D/configs/riseup.ovpn"
+}
+
+
+# --- VPN Gate (Université de Tsukuba) : serveurs publics bénévoles, format OpenVPN, un pays au choix ---
+VG_URL="http://www.vpngate.net/api/iphone/"
+VG_CSV="$D/vpngate.csv"
+
+vg_telecharger() {   # liste fraîche (≤ 30 min), sinon la copie gardée en cache
+  if [ -s "$VG_CSV" ] && [ -z "$(find "$VG_CSV" -mmin +30 2>/dev/null)" ]; then return 0; fi
+  fetch -q -T 25 -o "$VG_CSV.new" "$VG_URL" 2>/dev/null || fetch -q -T 25 -o "$VG_CSV.new" "https://www.vpngate.net/api/iphone/" 2>/dev/null
+  if [ -s "$VG_CSV.new" ] && grep -q '^#HostName' "$VG_CSV.new"; then mv "$VG_CSV.new" "$VG_CSV"; else rm -f "$VG_CSV.new"; fi
+  [ -s "$VG_CSV" ]
+}
+
+vg_py() {   # vg_py pays | vg_py config XX N  (lit $VG_CSV)
+  /usr/local/bin/python3.12 - "$VG_CSV" "$@" <<'PY'
+import base64, csv, io, sys
+fichier, cmd = sys.argv[1], sys.argv[2]
+lignes = [l for l in open(fichier, encoding="utf-8", errors="replace").read().splitlines() if l and not l.startswith("*")]
+lignes[0] = lignes[0].lstrip("#")
+serveurs = []
+for r in csv.DictReader(io.StringIO("\n".join(lignes))):
+    if r.get("OpenVPN_ConfigData_Base64") and r.get("CountryShort"):
+        serveurs.append(r)
+def nombre(r, k):
+    try: return int(float(r.get(k) or 0))
+    except ValueError: return 0
+if cmd == "pays":
+    noms, n = {}, {}
+    for r in serveurs:
+        cc = r["CountryShort"].upper()
+        noms[cc] = r["CountryLong"]; n[cc] = n.get(cc, 0) + 1
+    for cc in sorted(noms, key=lambda c: noms[c]):
+        print("%s|%s|%d" % (cc, noms[cc], n[cc]))
+elif cmd == "liste":
+    import json
+    cc = sys.argv[3].upper() if len(sys.argv) > 3 else ""
+    sortie = []
+    for r in serveurs:
+        if cc and r["CountryShort"].upper() != cc:
+            continue
+        cfg = base64.b64decode(r["OpenVPN_ConfigData_Base64"]).decode("utf-8", "replace")
+        proto = "tcp" if any(l.strip().startswith("proto tcp") for l in cfg.splitlines()) else "udp"
+        sortie.append({"cc": r["CountryShort"].upper(), "pays": r["CountryLong"], "hote": r["HostName"], "ip": r["IP"],
+                       "debit": round(nombre(r, "Speed") / 1e6, 1), "ping": nombre(r, "Ping"),
+                       "sessions": nombre(r, "NumVpnSessions"), "score": nombre(r, "Score"),
+                       "uptime_j": round(nombre(r, "Uptime") / 86400000, 1), "proto": proto,
+                       "operateur": r.get("Operator", "")[:40]})
+    print(json.dumps(sortie))
+elif cmd == "config":
+    cc, i = sys.argv[3].upper(), int(sys.argv[4])
+    proto = sys.argv[5].lower() if len(sys.argv) > 5 else ""
+    ip = sys.argv[6] if len(sys.argv) > 6 else ""
+    def proto_de(r):
+        cfg = base64.b64decode(r["OpenVPN_ConfigData_Base64"]).decode("utf-8", "replace")
+        return "tcp" if any(l.strip().startswith("proto tcp") for l in cfg.splitlines()) else "udp"
+    cand = [r for r in serveurs if (r["CountryShort"].upper() == cc or not cc) and (not ip or r["IP"] == ip)]
+    if proto in ("udp", "tcp"):
+        cand = [r for r in cand if proto_de(r) == proto]
+    # meilleurs d'abord : rapides, peu chargés, bon score, faible latence
+    cand.sort(key=lambda r: (nombre(r, "Speed") // 2_000_000 + nombre(r, "Score") // 100_000) - nombre(r, "NumVpnSessions") // 20 - nombre(r, "Ping") // 40, reverse=True)
+    if i >= len(cand): sys.exit(3)
+    r = cand[i]
+    cfg = base64.b64decode(r["OpenVPN_ConfigData_Base64"]).decode("utf-8", "replace")
+    sortie = [l for l in cfg.splitlines() if not l.startswith(("script-security", "up ", "down ", "route-up", "tls-verify", "auth-user-pass"))]
+    sortie += ["data-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305:AES-128-CBC", "data-ciphers-fallback AES-128-CBC",
+               "connect-retry 2 5", "resolv-retry 10", "# serveur : %s (%s)" % (r["HostName"], r["IP"])]
+    if not any(l.startswith("redirect-gateway") for l in sortie):
+        sortie.append("redirect-gateway def1")
+    print("\n".join(sortie))
+PY
+}
+
+# --- Cloudflare WARP (WireGuard, gratuit, sans compte) ---
+warp_enregistrer() {
+  [ -s "$D/configs/cloudflare-warp.conf" ] && return 0
+  /usr/local/bin/python3.12 - "$D/configs/cloudflare-warp.conf" <<'PY' || return 1
+import base64, json, subprocess, sys, urllib.request, datetime
+sortie = sys.argv[1]
+priv = subprocess.run(["wg", "genkey"], capture_output=True, text=True, check=True).stdout.strip()
+pub = subprocess.run(["wg", "pubkey"], input=priv, capture_output=True, text=True, check=True).stdout.strip()
+corps = json.dumps({"key": pub, "install_id": "", "fcm_token": "", "tos": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+                    "model": "PC", "serial_number": "", "locale": "en_US"}).encode()
+req = urllib.request.Request("https://api.cloudflareclient.com/v0a2158/reg", corps,
+                             {"Content-Type": "application/json", "User-Agent": "okhttp/3.12.1", "CF-Client-Version": "a-6.10-2158"})
+d = json.load(urllib.request.urlopen(req, timeout=25))
+c = d["config"]; peer = c["peers"][0]
+adr = [c["interface"]["addresses"]["v4"] + "/32"]
+if c["interface"]["addresses"].get("v6"):
+    adr.append(c["interface"]["addresses"]["v6"] + "/128")
+host = peer["endpoint"]["host"]
+open(sortie, "w").write("# pouOS - Cloudflare WARP (genere automatiquement)\n[Interface]\nPrivateKey = %s\nAddress = %s\nMTU = 1280\n\n"
+    "[Peer]\nPublicKey = %s\nAllowedIPs = 0.0.0.0/0, ::/0\nEndpoint = %s\nPersistentKeepalive = 25\n" % (priv, ", ".join(adr), peer["public_key"], host))
+PY
+  chmod 600 "$D/configs/cloudflare-warp.conf"
+}
+
+warp_connecter() {
+  command -v wg >/dev/null 2>&1 || { echo "erreur wireguard"; exit 1; }
+  warp_enregistrer || { echo "erreur reseau"; exit 1; }
+  connecter "$D/configs/cloudflare-warp.conf"
+}
+
+# --- Tor en VPN : TOUT le système passe par Tor (connexions TCP et DNS), rien ne fuit ---
+# Une interface de bouclage dédiée (lo1, 10.192.0.1) reçoit le trafic sortant (route-to) ; pf le redirige vers
+# le port transparent de Tor (TransPort) et son DNS (DNSPort). Seul le compte _tor sort vers Internet. Le
+# trafic UDP hors DNS et l'IPv6 sont bloqués (Tor ne les transporte pas) : aucune fuite d'adresse réelle.
+# Proxy SOCKS 127.0.0.1:9050 aussi disponible. Ponts (pays filtrants) : $D/tor/ponts (lignes « Bridge … »)
+# ou le mot « snowflake ».
+TOR_IP=10.192.0.1
+tor_regles() {
+  cat <<PF
+rdr pass on lo1 inet proto tcp from any to ! $TOR_IP -> $TOR_IP port 9040
+rdr pass on lo1 inet proto udp from any to any port 53 -> $TOR_IP port 5353
+pass out quick on lo1 all keep state
+pass out quick inet proto { tcp udp } user _tor keep state
+pass out quick proto udp from any port 68 to any port 67
+pass out quick route-to (lo1 $TOR_IP) inet proto udp from any to ! 127.0.0.0/8 port 53 keep state
+pass out quick inet to { 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 224.0.0.0/4 } keep state
+pass out quick route-to (lo1 $TOR_IP) inet proto tcp from any to ! 127.0.0.0/8 flags S/SA keep state
+block out quick log inet proto udp all
+block out quick log inet6 all
+PF
+}
+tor_connecter() {
+  command -v tor >/dev/null 2>&1 || { echo "erreur tor-absent"; exit 1; }
+  deconnecter
+  pw groupshow _tor >/dev/null 2>&1 || pw groupadd _tor -g 256 >/dev/null 2>&1
+  pw usershow _tor >/dev/null 2>&1 || pw useradd _tor -u 256 -g _tor -c "Tor anonymizing router" -d /var/db/tor -s /usr/sbin/nologin >/dev/null 2>&1
+  TD=/var/db/tor-pou                    # données de Tor : hors de $D (réservé à root), propriété de _tor
+  mkdir -p "$D/tor" "$TD"; chown -R _tor:_tor "$TD"; chmod 700 "$TD"
+  ifconfig lo1 >/dev/null 2>&1 || ifconfig lo1 create
+  ifconfig lo1 inet "$TOR_IP/32" up
+  : > /var/log/pou-tor.log; chown _tor /var/log/pou-tor.log
+  {
+    echo "User _tor"
+    echo "DataDirectory $TD"
+    echo "PidFile $TD/tor.pid"
+    echo "RunAsDaemon 1"
+    echo "Log notice file /var/log/pou-tor.log"
+    echo "SocksPort 127.0.0.1:9050"
+    echo "SocksPort $TOR_IP:9050"
+    echo "TransPort $TOR_IP:9040"
+    echo "DNSPort $TOR_IP:5353"
+    echo "VirtualAddrNetworkIPv4 10.193.0.0/16"
+    echo "AutomapHostsOnResolve 1"
+    echo "ClientUseIPv6 0"
+    echo "AvoidDiskWrites 1"
+    if [ -s "$D/tor/ponts" ]; then          # « obfs4 », « snowflake », « meek » (ponts officiels du Navigateur Tor) ou lignes « Bridge … »
+      echo "UseBridges 1"
+      [ -x /usr/local/bin/obfs4proxy ] && echo "ClientTransportPlugin meek_lite,obfs4 exec /usr/local/bin/obfs4proxy"
+      [ -x /usr/local/bin/snowflake-client ] && echo "ClientTransportPlugin snowflake exec /usr/local/bin/snowflake-client"
+      for t in obfs4 snowflake meek; do
+        grep -qix "$t" "$D/tor/ponts" && /usr/local/bin/python3.12 -c "
+import json, sys
+for l in json.load(open('/usr/local/share/pou/tor-ponts.json'))['bridges'].get(sys.argv[1], []):
+    print('Bridge ' + l.replace('meek ', 'meek_lite ', 1))" "$t"
+      done
+      grep -i '^Bridge ' "$D/tor/ponts"
+    fi
+  } > "$D/tor/torrc"
+  echo "Tor" > "$RUN/nom"
+  tor -f "$D/tor/torrc" >> /var/log/pou-vpn.log 2>&1 || { log "tor : configuration refusée"; echo "erreur tor"; return 1; }
+  n=0; while [ ! -s "$TD/tor.pid" ] && [ $n -lt 20 ]; do sleep 0.5; n=$((n + 1)); done
+  cp "$TD/tor.pid" "$RUN/tor.pid" 2>/dev/null || pgrep -x tor | head -1 > "$RUN/tor.pid"
+  tor_regles | pfctl -a pou/vpn -f - 2>/dev/null
+  pfctl -e >/dev/null 2>&1
+  log "tor : démarrage"
+  n=0; while [ $n -lt 150 ]; do grep -q 'Bootstrapped 100%' /var/log/pou-tor.log 2>/dev/null && { log "tor : connecté"; echo ok; return 0; }; n=$((n+1)); sleep 1; done
+  # Pas encore joignable (réseau lent, Tor filtré) : on reste protégé (rien ne sort en clair) et Tor continue d'essayer
+  echo "erreur tor"; return 1
+}
+
+attendre_tun() {   # attendre l'interface tun avec une adresse (secondes)
+  n=0
+  while [ "$n" -lt "$1" ]; do
+    ifconfig 2>/dev/null | grep -A3 '^tun' | grep -q 'inet ' && return 0
+    kill -0 "$(cat "$RUN/openvpn.pid" 2>/dev/null)" 2>/dev/null || return 1
+    n=$((n + 1)); sleep 1
+  done
+  return 1
+}
+
+connecter_pays() {   # connecter_pays XX [udp|tcp|auto] [IP]
+  cc="$(echo "$1" | tr a-z A-Z | tr -cd A-Z)"
+  proto="${2:-auto}"; [ "$proto" = auto ] && proto=""
+  ip="${3:-}"
+  [ ${#cc} -eq 2 ] || { echo "erreur pays"; exit 1; }
+  vg_telecharger || { echo "erreur reseau"; exit 1; }
+  kldload -n if_tuntap 2>/dev/null
+  i=0
+  while [ "$i" -lt 5 ]; do
+    deconnecter
+    f="$D/configs/vpngate-$cc.ovpn"
+    vg_py config "$cc" "$i" "$proto" "$ip" > "$f" 2>/dev/null || { [ "$i" -eq 0 ] && { echo "erreur pays"; exit 1; }; break; }
+    chmod 600 "$f"
+    gw="$(passerelle_de "$f")"; echo "$gw" > "$RUN/passerelle"
+    echo "VPN Gate $cc" > "$RUN/nom"
+    [ -f "$D/coupure" ] && coupure on
+    openvpn --config "$f" --daemon pou-vpn --writepid "$RUN/openvpn.pid" \
+      --log-append /var/log/pou-vpn.log --up-delay \
+      --script-security 2 --up /usr/local/libexec/pou-vpn-dns --down /usr/local/libexec/pou-vpn-dns >/dev/null 2>&1
+    if attendre_tun 22; then log "connexion VPN Gate $cc (serveur $((i + 1)))"; echo ok; return 0; fi
+    [ -n "$ip" ] && break
+    log "VPN Gate $cc : serveur $((i + 1)) sans réponse, suivant"
+    i=$((i + 1))
+  done
+  deconnecter
+  echo "erreur serveurs"; exit 1
+}
+
+deconnecter() {
+  [ -f "$RUN/openvpn.pid" ] && kill "$(cat "$RUN/openvpn.pid")" 2>/dev/null
+  pkill -f "openvpn --config $D/configs" 2>/dev/null
+  if [ -f "$RUN/wg" ]; then wg-quick down "$(cat "$RUN/wg")" >/dev/null 2>&1; rm -f "$RUN/wg"; fi
+  if [ -f "$RUN/tor.pid" ]; then
+    tp="$(cat "$RUN/tor.pid")"; kill "$tp" 2>/dev/null
+    n=0; while kill -0 "$tp" 2>/dev/null && [ $n -lt 10 ]; do sleep 0.5; n=$((n + 1)); done
+    kill -9 "$tp" 2>/dev/null; rm -f "$RUN/tor.pid"
+    pfctl -a pou/vpn -F all >/dev/null 2>&1
+  fi
+  ifconfig lo1 >/dev/null 2>&1 && ifconfig lo1 destroy 2>/dev/null
+  rm -f "$RUN/openvpn.pid" "$RUN/nom" "$RUN/passerelle"
+  # Coupure active : on la garde (rien ne sort tant que le VPN est coupé)
+  [ -f "$D/coupure" ] && coupure on
+  log "deconnecte"
+}
+
+connecter() {
+  cible="${1:-riseup}"
+  case "$cible" in
+    pays:*) c="${cible#pays:}"; connecter_pays "${c%%:*}" "$(echo "$c" | awk -F: '{print $2}')"; return ;;
+    serveur:*) c="${cible#serveur:}"   # serveur:XX:IP[:proto]
+      connecter_pays "${c%%:*}" "$(echo "$c" | awk -F: '{print $4}')" "$(echo "$c" | awk -F: '{print $2}')"; return ;;
+    warp) warp_connecter; return ;;
+    tor) tor_connecter; return ;;
+  esac
+  kldload -n if_tuntap if_wg 2>/dev/null
+  deconnecter
+  case "$cible" in
+    riseup)  riseup_config || exit 1; f="$D/configs/riseup.ovpn" ;;
+    /*)      f="$cible" ;;
+    *)       f="$D/configs/$cible" ;;
+  esac
+  [ -f "$f" ] || { echo "erreur fichier"; exit 1; }
+  gw="$(passerelle_de "$f")"; echo "$gw" > "$RUN/passerelle"
+  echo "$(basename "$f" | sed 's/\.[^.]*$//')" > "$RUN/nom"
+  [ -f "$D/coupure" ] && coupure on
+  case "$f" in
+    *.conf)
+      cp "$f" /usr/local/etc/wireguard/pouvpn.conf 2>/dev/null || { mkdir -p /usr/local/etc/wireguard; cp "$f" /usr/local/etc/wireguard/pouvpn.conf; }
+      chmod 600 /usr/local/etc/wireguard/pouvpn.conf
+      wg-quick up pouvpn >> /var/log/pou-vpn.log 2>&1 || { echo "erreur wireguard"; exit 1; }
+      echo pouvpn > "$RUN/wg" ;;
+    *)
+      AUTH=""
+      if grep -q '^auth-user-pass' "$f"; then
+        [ -f "${f%.*}.auth" ] || { echo "erreur identifiants"; exit 1; }
+        AUTH="--auth-user-pass ${f%.*}.auth"
+      fi
+      # shellcheck disable=SC2086
+      openvpn --config "$f" $AUTH --daemon pou-vpn --writepid "$RUN/openvpn.pid" \
+        --log-append /var/log/pou-vpn.log --up-delay \
+        --script-security 2 --up /usr/local/libexec/pou-vpn-dns --down /usr/local/libexec/pou-vpn-dns \
+        || { echo "erreur openvpn"; exit 1; } ;;
+  esac
+  log "connexion $f"
+  echo ok
+}
+
+etat() {
+  if [ -f "$RUN/tor.pid" ] && kill -0 "$(cat "$RUN/tor.pid")" 2>/dev/null; then
+    # Tor démarré mais pas encore relié au réseau Tor : « connexion » (rien ne sort en clair pendant ce temps)
+    if grep -q 'Bootstrapped 100%' /var/log/pou-tor.log 2>/dev/null; then echo "connecte $(cat "$RUN/nom")"; else echo connexion; fi
+    return
+  fi
+  if [ -f "$RUN/wg" ] && ifconfig wg0 >/dev/null 2>&1; then echo "connecte $(cat "$RUN/nom")"; return; fi
+  if [ -f "$RUN/openvpn.pid" ] && kill -0 "$(cat "$RUN/openvpn.pid")" 2>/dev/null; then
+    if ifconfig 2>/dev/null | grep -A3 '^tun' | grep -q 'inet '; then echo "connecte $(cat "$RUN/nom" 2>/dev/null)"
+    else echo connexion; fi
+    return
+  fi
+  echo deconnecte
+}
+
+case "${1:-}" in
+  connecter)   connecter "${2:-riseup}" ;;
+  deconnecter) deconnecter; echo ok ;;
+  etat)        etat; [ -f "$D/coupure" ] && echo "coupure on" || echo "coupure off" ;;
+  coupure)     coupure "${2:-on}"; echo ok ;;
+  importer)    f="${2:?fichier}"; case "$f" in *.ovpn|*.conf) cp "$f" "$D/configs/"; chmod 600 "$D/configs/$(basename "$f")"; echo ok ;; *) echo "erreur format"; exit 1 ;; esac ;;
+  pays)        if [ "${2:-}" = cache ]; then [ -s "$VG_CSV" ] || exit 0; else vg_telecharger || exit 0; fi; vg_py pays ;;
+  serveurs)    vg_telecharger >/dev/null 2>&1 || [ -s "$VG_CSV" ] || exit 0; vg_py liste "${2:-}" ;;
+  identifiants) f="${2:?nom}"; b="$(basename "$f" | sed 's/\.[^.]*$//')"; IFS= read -r u; IFS= read -r p
+                umask 077; printf '%s\n%s\n' "$u" "$p" > "$D/configs/$b.auth"; echo ok ;;
+  besoin-id)   f="$D/configs/$(basename "${2:?nom}")"; grep -q '^auth-user-pass' "$f" 2>/dev/null && [ ! -f "${f%.*}.auth" ] && echo oui || echo non ;;
+  ponts)       mkdir -p "$D/tor"; case "${2:-aucun}" in aucun) rm -f "$D/tor/ponts" ;; obfs4|snowflake|meek) echo "$2" > "$D/tor/ponts" ;; *) echo "erreur pont"; exit 1 ;; esac; echo ok ;;
+  outils)      for o in openvpn wg tor; do command -v $o >/dev/null 2>&1 && echo "$o oui" || echo "$o non"; done ;;
+  liste)       echo riseup; ls "$D/configs" 2>/dev/null | grep -v -e '^riseup.ovpn$' -e '^vpngate-' -e '\.auth$' -e '^cloudflare-warp' ;;
+  *)           sed -n '3,9p' "$0"; exit 2 ;;
+esac

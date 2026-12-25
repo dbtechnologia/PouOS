@@ -1,0 +1,12 @@
+{
+ "KPlugin": {
+  "Id": "pouOS-Sable-Brume",
+  "Name": "Sable Brume",
+  "Authors": [
+   {
+    "Name": "Projet pouOS"
+   }
+  ],
+  "License": "CC0-1.0"
+ }
+}

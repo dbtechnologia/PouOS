@@ -1,0 +1,50 @@
+#!/usr/local/bin/python3.12
+"""pouOS — écran d'arrêt / de redémarrage : piolho et anneau animé sur fond noir,
+sans aucun texte, plein écran sur tous les écrans. Lancé par le script d'arrêt
+de la session ; s'efface seul après 12 s (retour à la connexion).
+Sans animation (écran noir seul) en mode verbose."""
+import os, subprocess, sys
+from PyQt6.QtCore import QTimer, Qt
+from PyQt6.QtGui import QPixmap, QCursor, QColor
+from PyQt6.QtWidgets import QApplication, QLabel
+
+IMAGES = "/boot/images/pouos-anim-%02d.png"
+
+
+def verbose():
+    try:
+        return subprocess.run(["kenv", "-q", "boot_verbose"], capture_output=True, text=True, timeout=3).stdout.strip() == "YES"
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+app = QApplication(sys.argv)
+app.setOverrideCursor(Qt.CursorShape.BlankCursor)
+cadres = [QPixmap(IMAGES % i) for i in range(1, 13)]
+fenetres = []
+for ecran in app.screens():
+    g = ecran.geometry()
+    f = QLabel()
+    f.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool | Qt.WindowType.X11BypassWindowManagerHint)
+    f.setStyleSheet("background:#000")
+    f.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    f.setGeometry(g)
+    f.show(); f.raise_()
+    fenetres.append(f)
+i = [0]
+
+
+def avancer():
+    if cadres[0].isNull() or verbose():
+        return
+    p = cadres[i[0] % 12]
+    for f in fenetres:
+        t = max(120, min(f.width(), f.height()) // 5)
+        f.setPixmap(p.scaled(t, t, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+    i[0] += 1
+
+
+t = QTimer(); t.timeout.connect(avancer); t.start(80)
+QTimer.singleShot(12000, app.quit)
+avancer()
+sys.exit(app.exec())

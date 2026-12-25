@@ -1,0 +1,6 @@
+# pouOS Légère (Xfce) — variables de session communes avec l'édition Plasma : langue (pou-langue) et profil
+# graphique Eau (pou-couches) écrivent dans ~/.config/plasma-workspace/env ; la session Xfce les lit ici.
+for _pou_f in "$HOME/.config/plasma-workspace/env/"*.sh; do
+	[ -r "$_pou_f" ] && . "$_pou_f"
+done
+unset _pou_f

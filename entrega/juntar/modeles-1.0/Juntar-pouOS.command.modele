@@ -1,0 +1,217 @@
+#!/bin/sh
+#
+# Juntar-pouOS — junta as partes baixadas e recria a ISO do pouOS.
+#
+# Funciona em qualquer macOS / Mac OS X (usa só o /bin/sh e ferramentas que já vêm no Mac)
+# e em Linux.  Se o duplo clique falhar, abra o Terminal e digite:  sh  (espaço)  e arraste
+# este arquivo para a janela do Terminal; depois aperte Enter. Esse jeito nunca precisa de
+# permissão de execução e evita o bloqueio do Gatekeeper.
+#
+# Procura as partes na pasta deste arquivo, na pasta atual e em Downloads, Mesa/Desktop e Documentos.
+# Na primeira passada ele confere TODAS as partes de uma vez e lista tudo o que falta ou está incompleto.
+
+LC_ALL=C; export LC_ALL
+BASE=pouos-1.0-universal
+ISO=$BASE.iso
+TOTAL=@@TOTAL@@
+ISO_SHA=@@ISO_SHA@@
+ISO_BYTES=@@ISO_BYTES@@
+# numero|arquivo|bytes|sha256
+MANIFESTE='@@MANIFESTE@@'
+
+pausa() { printf "Pressione Enter para sair. "; read -r _ 2>/dev/null </dev/tty || read -r _ || true; }
+tamanho() { wc -c < "$1" | tr -d ' '; }
+sha() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
+  elif command -v openssl >/dev/null 2>&1; then openssl dgst -sha256 "$1" 2>/dev/null | awk '{print $NF}'
+  elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | awk '{print $1}'
+  else echo ""; fi
+}
+
+# --- pasta do script e pasta de trabalho (onde a ISO será criada) ---
+AQUI="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"; [ -n "$AQUI" ] || AQUI="$PWD"
+DEST="$AQUI"
+if [ ! -w "$DEST" ]; then
+  if [ -d "$HOME/Downloads" ] && [ -w "$HOME/Downloads" ]; then DEST="$HOME/Downloads"; else DEST="$HOME"; fi
+fi
+LOG="$DEST/pouOS-juntar.log"
+reg() { printf '%s\n' "$*" >> "$LOG" 2>/dev/null; }
+: > "$LOG" 2>/dev/null
+reg "pouOS juntar — $(date)"
+reg "sistema: $(uname -a 2>&1)"
+command -v sw_vers >/dev/null 2>&1 && reg "macOS: $(sw_vers -productVersion 2>&1)"
+reg "tar: $(tar --version 2>&1 | head -1)"
+for f in xz python3 openssl shasum sha256sum; do
+  if command -v "$f" >/dev/null 2>&1; then reg "tem $f: $(command -v $f)"; else reg "sem $f"; fi
+done
+reg "script: $0  pasta do script: $AQUI  destino: $DEST"
+
+PASTAS="$AQUI
+$PWD
+$DEST
+$HOME/Downloads
+$HOME/Transferências
+$HOME/Desktop
+$HOME/Área de Trabalho
+$HOME/Documents
+$HOME/Documentos"
+PASTAS=$(printf '%s\n' "$PASTAS" | awk '!s[$0]++')
+
+fim() { rm -rf "$T"; echo ""; echo "(Se precisar de ajuda, mande o arquivo $LOG)"; pausa; exit "${1:-1}"; }
+
+echo "== pouOS : junção das partes ($TOTAL partes esperadas) =="
+echo "A ISO será criada em: $DEST"
+T="$DEST/.pouos-tmp.$$"
+rm -rf "$T"; mkdir -p "$T" || { echo "Não consegui criar a pasta temporária em $DEST."; pausa; exit 1; }
+trap 'rm -rf "$T"; echo; echo "Interrompido."; exit 130' INT TERM HUP
+
+: > "$T/ok"; : > "$T/falta"; : > "$T/incompleta"; : > "$T/pastas"
+printf '%s\n' "$MANIFESTE" | while IFS='|' read -r num nome bytes shaesp; do
+  [ -n "$nome" ] || continue
+  # 1) a parte .tar.xz completa
+  printf '%s\n' "$PASTAS" | while IFS= read -r d; do
+    [ -n "$d" ] && [ -f "$d/$nome" ] || continue
+    tam=$(tamanho "$d/$nome")
+    if [ "$tam" = "$bytes" ]; then
+      echo "$num|$d/$nome" >> "$T/ok"; echo "$d" >> "$T/pastas"; echo achou > "$T/achou.$num"; break
+    else echo "$num|$nome|$d|$tam|$bytes" >> "$T/incompleta.$num"; fi
+  done
+  # 2) já descompactada por outro programa (The Unarchiver, Keka...): o pedaço .pieceNN
+  if [ ! -f "$T/achou.$num" ]; then
+    printf '%s\n' "$PASTAS" | while IFS= read -r d; do
+      [ -n "$d" ] && [ -d "$d" ] || continue
+      p=$(find "$d" -maxdepth 2 -type f -name "*.iso.piece$num" 2>/dev/null | head -1)
+      if [ -n "$p" ] && [ -s "$p" ]; then
+        echo "$num|$p" >> "$T/ok"; echo "$d" >> "$T/pastas"; echo achou > "$T/achou.$num"; break
+      fi
+    done
+  fi
+  if [ ! -f "$T/achou.$num" ]; then
+    if [ -f "$T/incompleta.$num" ]; then cat "$T/incompleta.$num" >> "$T/incompleta"
+    else echo "$num|$nome|$bytes" >> "$T/falta"; fi
+  fi
+done
+
+n_ok=$(wc -l < "$T/ok" | tr -d ' ')
+n_falta=$(wc -l < "$T/falta" | tr -d ' ')
+n_inc=$(wc -l < "$T/incompleta" | tr -d ' ')
+echo "Partes completas encontradas: $n_ok de $TOTAL"
+reg "encontradas $n_ok de $TOTAL; faltam $n_falta; incompletas $n_inc"
+if [ "$n_ok" -gt 0 ]; then
+  echo "Pastas onde estão:"; sort -u "$T/pastas" | sed 's/^/   /'
+  if [ "$(sort -u "$T/pastas" | wc -l | tr -d ' ')" -gt 1 ]; then echo "(estão em pastas diferentes: tudo bem, o script usa cada uma onde está)"; fi
+fi
+if [ "$n_inc" -gt 0 ]; then
+  echo ""; echo "INCOMPLETAS ($n_inc) — o download parou antes do fim; baixe de novo:"
+  while IFS='|' read -r num nome d tam esp; do echo "   $nome  (em $d: $tam de $esp bytes)"; reg "incompleta $nome $tam/$esp"; done < "$T/incompleta"
+fi
+if [ "$n_falta" -gt 0 ]; then
+  echo ""; echo "FALTAM ($n_falta) — não estão em nenhuma das pastas procuradas:"
+  while IFS='|' read -r num nome bytes; do echo "   $nome"; reg "falta $nome"; done < "$T/falta"
+fi
+if [ "$n_falta" -gt 0 ] || [ "$n_inc" -gt 0 ]; then
+  echo ""
+  echo "Baixe o que está listado acima e coloque na pasta $AQUI (ou em Downloads)."
+  echo "Depois rode este script de novo."
+  echo "Dica (macOS recente): se as partes estão em Downloads/Mesa/Documentos e o Mac pediu"
+  echo "permissão para o Terminal acessar a pasta, clique em OK; ou copie tudo para uma só pasta."
+  fim 1
+fi
+
+if [ "${VERIFICAR:-0}" = 1 ]; then
+  echo "Verificando a soma de cada parte (demora um pouco)..."
+  ruim=0
+  while IFS='|' read -r num caminho; do
+    case "$caminho" in *.tar.xz) ;; *) continue ;; esac
+    esperado=$(printf '%s\n' "$MANIFESTE" | grep "^$num|" | cut -d'|' -f4)
+    if [ "$(sha "$caminho")" != "$esperado" ]; then echo "   CORROMPIDA: $caminho"; reg "corrompida $caminho"; ruim=1; fi
+  done < "$T/ok"
+  [ "$ruim" = 0 ] || { echo "Baixe de novo as partes corrompidas e rode outra vez."; fim 1; }
+fi
+
+# espaço livre (a ISO cresce pouco a pouco; cada parte é aberta e apagada em seguida)
+livre=$(df -Pk "$DEST" 2>/dev/null | awk 'NR==2 {print $4}')
+need=$(( (ISO_BYTES + ${POUOS_MARGEM:-1000000000}) / 1024 ))
+reg "espaço livre: ${livre:-?} KB; preciso: $need KB"
+if [ -n "$livre" ] && [ "$livre" -lt "$need" ]; then
+  echo "Espaço insuficiente em $DEST: livre $((livre / 1048576)) GB, preciso de cerca de $((need / 1048576)) GB."
+  echo "Libere espaço ou rode o script de uma pasta/disco com mais espaço (as partes podem ficar onde estão)."
+  fim 1
+fi
+
+# --- descompactar uma parte .tar.xz em uma pasta (tenta vários métodos) ---
+extrair() {
+  p="$1"; x="$2"
+  rm -rf "$x"; mkdir -p "$x"
+  tar -xf "$p" -C "$x" 2>>"$LOG" && return 0
+  rm -rf "$x"; mkdir -p "$x"; tar -xJf "$p" -C "$x" 2>>"$LOG" && return 0
+  if command -v xz >/dev/null 2>&1; then
+    rm -rf "$x"; mkdir -p "$x"; xz -dc "$p" 2>>"$LOG" | tar -xf - -C "$x" 2>>"$LOG" && return 0
+  fi
+  pyok=1
+  if [ "$(uname -s)" = Darwin ] && ! xcode-select -p >/dev/null 2>&1; then pyok=0; fi
+  if [ "$pyok" = 1 ] && command -v python3 >/dev/null 2>&1; then
+    rm -rf "$x"; mkdir -p "$x"
+    python3 -c 'import lzma,sys,shutil; shutil.copyfileobj(lzma.open(sys.argv[1]), sys.stdout.buffer)' "$p" 2>>"$LOG" | tar -xf - -C "$x" 2>>"$LOG" && return 0
+  fi
+  return 1
+}
+
+cd "$DEST" || exit 1
+rm -f "$ISO"
+sort "$T/ok" > "$T/ok.s"
+i=0
+while IFS='|' read -r num caminho; do
+  i=$((i + 1))
+  echo "[$i/$TOTAL] $caminho"
+  reg "parte $num: $caminho"
+  case "$caminho" in
+    *.tar.xz)
+      if ! extrair "$caminho" "$T/x"; then
+        esperado=$(printf '%s\n' "$MANIFESTE" | grep "^$num|" | cut -d'|' -f4)
+        if [ "$(sha "$caminho")" != "$esperado" ]; then echo "A parte $caminho está corrompida (soma diferente). Baixe-a de novo."
+        else
+          echo "Este computador não conseguiu descompactar $caminho (a parte está íntegra)."
+          echo "Soluções: (a) instale o xz  (Terminal: brew install xz  — ou baixe o The Unarchiver / Keka, grátis);"
+          echo "          (b) descompacte as partes com o The Unarchiver/Keka (dois cliques em cada uma) e rode este"
+          echo "              script de novo: ele acha sozinho os pedaços já descompactados."
+        fi
+        fim 1
+      fi
+      achou=0
+      for pedaco in "$T"/x/*.piece*; do
+        [ -f "$pedaco" ] || continue
+        achou=1
+        cat "$pedaco" >> "$ISO" || { echo "Erro ao gravar a ISO (disco cheio?)."; fim 1; }
+      done
+      [ "$achou" = 1 ] || { echo "A parte $caminho não contém o pedaço esperado."; fim 1; }
+      rm -rf "$T/x" ;;
+    *)
+      cat "$caminho" >> "$ISO" || { echo "Erro ao gravar a ISO (disco cheio?)."; fim 1; } ;;
+  esac
+done < "$T/ok.s"
+
+echo "Conferindo a integridade da ISO (pode levar alguns minutos)..."
+obtido=$(sha "$ISO")
+reg "tamanho da ISO: $(tamanho "$ISO") (esperado $ISO_BYTES); sha obtido: $obtido"
+if [ -z "$obtido" ]; then
+  echo "Este computador não tem sha256sum, openssl nem shasum: não deu para conferir a soma."
+  echo "Tamanho da ISO: $(tamanho "$ISO") bytes (esperado $ISO_BYTES)."
+elif [ "$obtido" = "$ISO_SHA" ]; then
+  echo "OK: $ISO está íntegra, em $DEST"
+  printf "Apagar as partes para liberar espaço? [s/N] "; r=""; read -r r || true
+  case "$r" in s|S)
+    printf '%s\n' "$MANIFESTE" | while IFS='|' read -r num nome bytes shaesp; do
+      printf '%s\n' "$PASTAS" | while IFS= read -r d; do
+        [ -n "$d" ] && [ -f "$d/$nome" ] && [ "$(tamanho "$d/$nome")" = "$bytes" ] && { rm -f "$d/$nome"; break; }
+      done
+    done; echo "Partes apagadas." ;;
+  esac
+else
+  echo "ATENÇÃO: a soma de verificação da ISO não confere (esperado $ISO_SHA, obtido $obtido)."
+  echo "Alguma parte veio corrompida. Rode de novo com VERIFICAR=1 para apontar qual:"
+  echo "   VERIFICAR=1 sh Juntar-pouOS.command"
+  rm -rf "$T"; pausa; exit 1
+fi
+rm -rf "$T"
+pausa

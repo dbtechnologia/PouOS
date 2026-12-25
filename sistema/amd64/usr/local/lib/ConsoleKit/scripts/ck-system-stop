@@ -1,0 +1,3 @@
+#!/bin/sh
+# pouOS : éteindre l'ordinateur (appelé par ConsoleKit, en root, depuis le menu ou le Dock).
+exec /sbin/shutdown -p now "pouOS : arrêt"

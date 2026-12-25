@@ -1,0 +1,35 @@
+{
+ "auto_enhance": {
+  "target": 0.3,
+  "ev_gain": 0.2289,
+  "black_gain": 114.75,
+  "white_gain": 115.425,
+  "sh_gain": 49.0556,
+  "hl_gain": 81.7594,
+  "con_ref": 0.6375,
+  "con_gain": 84.4444,
+  "temp_gain": 26.163,
+  "tint_gain": 32.7037,
+  "wb_p": 2.0988,
+  "vib_ref": 0.1308,
+  "vib_gain": 45.9,
+  "lv_gain": 0.7059,
+  "sat_gain": 28.5882,
+  "sat_ref": 0.135
+ },
+ "metrics": {
+  "dataset": {
+   "fotos": 30,
+   "pares_validacao": 45
+  },
+  "deltaE_validacao": {
+   "PixelLab (antes da calibração)": 14.529,
+   "PixelLab (calibrado)": 9.322,
+   "sem correção": 16.589,
+   "Pillow autocontraste": 10.603,
+   "OpenCV CLAHE": 14.826,
+   "Mundo cinza + níveis": 16.109
+  }
+ },
+ "tempo_s": 99.7
+}

@@ -1,0 +1,55 @@
+#!/bin/sh
+# pouOS Légère (Xfce) : applique la disposition macStyle approuvée — barre de menu en haut
+# (menu pou, zone d'état, horloge) + Dock Plank flottant en bas, boutons de fenêtre à gauche,
+# fond Montagnes. La barre vient de la configuration livrée dans /etc/skel ; ce script règle
+# le Dock, le fond d'écran et les boutons à chaque ouverture de session (sans rien casser si
+# un réglage est absent : tout ce qui échoue est ignoré).
+POUCFG="$HOME/.config/pou"; mkdir -p "$POUCFG"
+FOND="/usr/local/share/pou/fonds-dynamiques/Montagnes/jour.jpg"
+[ -f "$FOND" ] || FOND=$(ls /usr/local/share/pou/fonds-dynamiques/*/jour.jpg 2>/dev/null | head -n 1)
+
+# Dock Plank : flottant, centré, agrandissement au survol, toujours visible
+P="net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/"
+if command -v gsettings >/dev/null 2>&1 && [ ! -f "$POUCFG/xfce-dock-regle" ]; then
+  gsettings set "$P" theme 'Transparent' 2>/dev/null
+  gsettings set "$P" position 'bottom' 2>/dev/null
+  gsettings set "$P" alignment 'center' 2>/dev/null
+  gsettings set "$P" icon-size 48 2>/dev/null
+  gsettings set "$P" zoom-enabled true 2>/dev/null
+  gsettings set "$P" zoom-percent 150 2>/dev/null
+  gsettings set "$P" hide-mode 'none' 2>/dev/null
+  gsettings set "$P" lock-items false 2>/dev/null
+  gsettings set "$P" dock-items "['01-fichiers.dockitem','02-navigateur.dockitem','03-courrier.dockitem','04-documents.dockitem','05-tableur.dockitem','06-pixellab.dockitem','07-directeur.dockitem','08-sinusoidale.dockitem','09-boutique.dockitem','10-reglages.dockitem','11-terminal.dockitem','13-sessao.dockitem','12-corbeille.dockitem']" 2>/dev/null
+  touch "$POUCFG/xfce-dock-regle"
+fi
+pgrep -u "$(id -u)" -x plank >/dev/null || (plank >/dev/null 2>&1 &)
+
+# Icônes du bureau À DROITE, en colonnes (gravity 2 = « Haut droite, vertical »), comme sur le Mac (disposition approuvée, identique à l'édition Plasma)
+if [ ! -f "$POUCFG/xfce-bureau-regle" ]; then
+  xfconf-query -c xfce4-desktop -p /desktop-icons/gravity -n -t int -s 2 2>/dev/null && touch "$POUCFG/xfce-bureau-regle"
+fi
+
+# Boutons de fenêtre à gauche (fermer, réduire, agrandir), titre au centre
+xfconf-query -c xfwm4 -p /general/button_layout -n -t string -s "CHM|" 2>/dev/null
+xfconf-query -c xfwm4 -p /general/title_alignment -n -t string -s center 2>/dev/null
+
+# Système Live : l'utilisateur n'a pas de mot de passe ; comme dans l'édition Plasma, l'écran ne se verrouille
+# jamais tout seul (ni après inactivité, ni à la sortie de veille). Système installé : réglages normaux.
+if [ -f /etc/diskless ]; then
+  xfconf-query -c xfce4-screensaver -p /lock/enabled -n -t bool -s false 2>/dev/null
+  xfconf-query -c xfce4-screensaver -p /lock/sleep-activation -n -t bool -s false 2>/dev/null
+fi
+
+# Fond d'écran : tous les écrans, y compris ceux branchés plus tard (pou-ecrans). Si l'utilisateur a choisi un fond
+# dans Réglages Système > Apparence, c'est son choix qui reste (le service d'apparence l'applique).
+if [ -n "$FOND" ] && [ ! -f "$HOME/Library/Preferences/org.pouos.apparence.plist" ]; then
+  j=0
+  while [ $j -lt 20 ] && ! pgrep -u "$(id -u)" -x xfdesktop >/dev/null; do sleep 1; j=$((j + 1)); done
+  for m in $(xrandr 2>/dev/null | awk '/ connected/{print $1}') 0; do
+    for w in 0 1 2 3; do
+      xfconf-query -c xfce4-desktop -p "/backdrop/screen0/monitor$m/workspace$w/last-image" -n -t string -s "$FOND" 2>/dev/null
+      xfconf-query -c xfce4-desktop -p "/backdrop/screen0/monitor$m/workspace$w/image-style" -n -t int -s 5 2>/dev/null
+    done
+  done
+fi
+exit 0

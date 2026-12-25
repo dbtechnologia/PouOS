@@ -1,0 +1,231 @@
+#!/usr/local/bin/python3.12
+"""pou-ia — assistant IA local de pouOS (100 % hors ligne).
+
+Un modèle de langage multilingue (Qwen2.5 1,5 G, licence Apache 2.0) tourne sur votre
+ordinateur avec llama.cpp : aucune connexion, aucune donnée envoyée. Les assistants en
+ligne (Claude, ChatGPT, Gemini) restent disponibles dans le navigateur quand il y a Internet.
+"""
+import json, os, subprocess, sys, tempfile, time, urllib.request
+from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
+from PyQt6.QtGui import QFont, QIcon, QTextCursor
+from PyQt6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QPushButton, QTextBrowser,
+                             QTextEdit, QVBoxLayout, QWidget)
+
+MODELE = "/usr/local/share/pou/ia/modele.gguf"
+PORT = 8765
+URL = "http://127.0.0.1:%d" % PORT
+LANGUES = ["fr", "ptbr", "pt", "es", "it", "de", "pl", "ja", "en"]
+NOMS = {"fr": "français", "ptbr": "português do Brasil", "pt": "português de Portugal", "es": "español",
+        "it": "italiano", "de": "Deutsch", "pl": "polski", "ja": "日本語", "en": "English"}
+TR = {
+ "titre": ["Assistant IA", "Assistente IA", "Assistente IA", "Asistente IA", "Assistente IA", "KI-Assistent", "Asystent AI", "AIアシスタント", "AI Assistant"],
+ "invite": ["Posez votre question…", "Faça sua pergunta…", "Faça a sua pergunta…", "Haz tu pregunta…", "Fai la tua domanda…", "Stellen Sie Ihre Frage …", "Zadaj pytanie…", "質問を入力…", "Ask your question…"],
+ "envoyer": ["Envoyer", "Enviar", "Enviar", "Enviar", "Invia", "Senden", "Wyślij", "送信", "Send"],
+ "nouveau": ["Nouvelle conversation", "Nova conversa", "Nova conversa", "Nueva conversación", "Nuova conversazione", "Neue Unterhaltung", "Nowa rozmowa", "新しい会話", "New chat"],
+ "charge": ["Chargement du modèle… (une minute au premier lancement)", "Carregando o modelo… (um minuto na primeira vez)", "A carregar o modelo… (um minuto na primeira vez)", "Cargando el modelo… (un minuto la primera vez)", "Caricamento del modello… (un minuto la prima volta)", "Modell wird geladen … (beim ersten Start eine Minute)", "Ładowanie modelu… (minuta przy pierwszym uruchomieniu)", "モデルを読み込み中…(初回は約1分)", "Loading the model… (about a minute the first time)"],
+ "pret": ["100 % hors ligne : rien ne quitte cet ordinateur.", "100% offline: nada sai deste computador.", "100% offline: nada sai deste computador.", "100 % sin conexión: nada sale de este equipo.", "100% offline: niente lascia questo computer.", "100 % offline: nichts verlässt diesen Computer.", "100% offline: nic nie opuszcza tego komputera.", "完全オフライン:データはこのコンピュータの外に出ません。", "100% offline: nothing leaves this computer."],
+ "erreur": ["Le modèle n'a pas pu démarrer (mémoire insuffisante ?).", "Não foi possível iniciar o modelo (memória insuficiente?).", "Não foi possível iniciar o modelo (memória insuficiente?).", "No se pudo iniciar el modelo (¿memoria insuficiente?).", "Impossibile avviare il modello (memoria insufficiente?).", "Das Modell konnte nicht starten (zu wenig Speicher?).", "Nie udało się uruchomić modelu (za mało pamięci?).", "モデルを起動できませんでした(メモリ不足?)。", "The model could not start (not enough memory?)."],
+ "vous": ["Vous", "Você", "Você", "Tú", "Tu", "Sie", "Ty", "あなた", "You"],
+}
+
+
+def langue():
+    try:
+        v = subprocess.run(["kenv", "-q", "pou.lang"], capture_output=True, text=True).stdout.strip()
+    except OSError:
+        v = ""
+    if v in LANGUES:
+        return v
+    l = os.environ.get("LANG", "en")[:5]
+    return {"fr": "fr", "pt_BR": "ptbr", "pt_PT": "pt", "es": "es", "it": "it", "de": "de", "pl": "pl", "ja": "ja"}.get(
+        l, {"pt": "ptbr"}.get(l[:2], l[:2] if l[:2] in LANGUES else "en"))
+
+
+LNG = langue()
+
+
+def t(c):
+    return TR[c][LANGUES.index(LNG)]
+
+
+def serveur_pret():
+    try:
+        return urllib.request.urlopen(URL + "/health", timeout=2).status == 200
+    except Exception:       # noqa: BLE001
+        return False
+
+
+MODELES = [MODELE, "/var/run/.pou-iso64/usr/local/share/pou/ia/modele.gguf"]   # 32 bits Live : modèle du support 64 bits
+JOURNAL = os.path.expanduser("~/.cache/pou-ia.log")
+
+
+def modele():
+    for m in MODELES:
+        if os.path.exists(m):
+            return m
+    return ""
+
+
+def gpu_reel():
+    """Vulkan sur une vraie carte graphique (intégrée ou dédiée) ; jamais le rendu logiciel (llvmpipe/lavapipe), très lent."""
+    try:
+        out = subprocess.run(["vulkaninfo", "--summary"], capture_output=True, text=True, timeout=15).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return "PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU" in out or "PHYSICAL_DEVICE_TYPE_DISCRETE_GPU" in out
+
+
+def demarrer_serveur():
+    if serveur_pret():
+        return True
+    m = modele()
+    if not m:
+        return False
+    try:
+        nb = max(1, int(subprocess.run(["sysctl", "-n", "hw.ncpu"], capture_output=True, text=True).stdout or 2))
+    except ValueError:
+        nb = 2
+    try:
+        ram = int(subprocess.run(["sysctl", "-n", "hw.physmem"], capture_output=True, text=True).stdout)
+    except ValueError:
+        ram = 4 << 30
+    ctx = "4096" if ram >= (6 << 30) else "2048"
+    cmd = ["llama-server", "-m", m, "--host", "127.0.0.1", "--port", str(PORT), "-c", ctx,
+           "-t", str(max(1, min(nb, 8))), "--no-warmup"]
+    if not gpu_reel():
+        cmd += ["--device", "none", "-ngl", "0"]          # processeur seulement (sans GPU réel)
+    try:
+        os.makedirs(os.path.dirname(JOURNAL), exist_ok=True)
+        journal = open(JOURNAL, "w")
+    except OSError:      # dossier personnel en lecture seule : journal dans /tmp
+        journal = open(os.path.join(tempfile.gettempdir(), "pou-ia-%d.log" % os.getuid()), "w")
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=journal, stderr=subprocess.STDOUT,
+                            start_new_session=True)
+    for _ in range(1800):         # jusqu'à 15 minutes sur un très vieux PC (disque lent, clé USB 1.1)
+        if serveur_pret():
+            return True
+        if proc.poll() is not None:
+            return False
+        time.sleep(0.5)
+    return False
+
+
+class Demarrage(QThread):
+    fini = pyqtSignal(bool)
+
+    def run(self):
+        self.fini.emit(demarrer_serveur())
+
+
+class Reponse(QThread):
+    morceau = pyqtSignal(str)
+    fini = pyqtSignal()
+
+    def __init__(self, messages):
+        super().__init__()
+        self.messages = messages
+
+    def run(self):
+        req = urllib.request.Request(URL + "/v1/chat/completions", method="POST",
+                                     headers={"Content-Type": "application/json"},
+                                     data=json.dumps({"messages": self.messages, "stream": True,
+                                                      "temperature": 0.6, "max_tokens": 1024}).encode())
+        try:
+            with urllib.request.urlopen(req, timeout=600) as r:
+                for brut in r:
+                    l = brut.decode("utf-8", "replace").strip()
+                    if not l.startswith("data:") or l.endswith("[DONE]"):
+                        continue
+                    try:
+                        d = json.loads(l[5:])["choices"][0]["delta"].get("content") or ""
+                    except (ValueError, KeyError, IndexError):
+                        continue
+                    if d:
+                        self.morceau.emit(d)
+        except Exception as e:      # noqa: BLE001
+            self.morceau.emit("\n[%s]" % e)
+        self.fini.emit()
+
+
+class Fenetre(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle(t("titre")); self.resize(*(lambda _g: (min(760, _g.width() - 16), min(620, _g.height() - 40)))(__import__("PyQt6.QtWidgets", fromlist=["QApplication"]).QApplication.primaryScreen().availableGeometry()))
+        self.setWindowIcon(QIcon.fromTheme("pou-ia", QIcon("/usr/local/share/pou/pou-logo-couleur.png")))
+        v = QVBoxLayout(self)
+        haut = QHBoxLayout()
+        self.etat = QLabel(t("charge")); self.etat.setStyleSheet("color: gray;")
+        haut.addWidget(self.etat, 1)
+        nv = QPushButton(t("nouveau")); nv.clicked.connect(self.nouveau); haut.addWidget(nv)
+        v.addLayout(haut)
+        self.vue = QTextBrowser(); self.vue.setOpenExternalLinks(True); self.vue.setFont(QFont("", 11))
+        v.addWidget(self.vue, 1)
+        bas = QHBoxLayout()
+        self.saisie = QTextEdit(); self.saisie.setFixedHeight(70); self.saisie.setPlaceholderText(t("invite"))
+        self.saisie.installEventFilter(self)
+        bas.addWidget(self.saisie, 1)
+        self.bouton = QPushButton(t("envoyer")); self.bouton.setEnabled(False); self.bouton.clicked.connect(self.envoyer)
+        bas.addWidget(self.bouton)
+        v.addLayout(bas)
+        self.systeme = {"role": "system", "content":
+                        "Tu es l'assistant local de pouOS, un système libre. Réponds de façon claire, utile et concise, "
+                        "dans la langue de l'utilisateur (par défaut : %s). Si tu n'es pas sûr, dis-le." % NOMS[LNG]}
+        self.nouveau()
+        self.d = Demarrage(); self.d.fini.connect(self.pret); self.d.start()
+
+    def eventFilter(self, o, e):
+        from PyQt6.QtCore import QEvent
+        if o is self.saisie and e.type() == QEvent.Type.KeyPress and e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) \
+                and not (e.modifiers() & Qt.KeyboardModifier.ShiftModifier):
+            self.envoyer(); return True
+        return super().eventFilter(o, e)
+
+    def pret(self, ok):
+        if ok:
+            self.etat.setText(t("pret"))
+        else:
+            detail = ""
+            try:                      # dernière ligne utile du journal de llama.cpp (cause réelle)
+                lignes = [l.strip() for l in open(JOURNAL, errors="replace") if l.strip()]
+                err = [l for l in lignes if " E " in l or "error" in l.lower() or "failed" in l.lower()]
+                detail = (err or lignes or [""])[-1][-160:]
+            except OSError:
+                pass
+            self.etat.setText(t("erreur") + ("\n" + detail if detail else ""))
+        self.bouton.setEnabled(ok)
+
+    def nouveau(self):
+        self.messages = [self.systeme]
+        self.vue.clear()
+
+    def ajouter(self, auteur, texte):
+        self.vue.append("<b>%s</b><br>%s<br>" % (auteur, texte.replace("\n", "<br>")))
+
+    def envoyer(self):
+        txt = self.saisie.toPlainText().strip()
+        if not txt or not self.bouton.isEnabled():
+            return
+        self.saisie.clear(); self.bouton.setEnabled(False)
+        self.messages.append({"role": "user", "content": txt})
+        self.ajouter(t("vous"), txt.replace("<", "&lt;"))
+        self.vue.append("<b>pouOS IA</b><br>")
+        self.reponse = ""
+        self.r = Reponse(self.messages)
+        self.r.morceau.connect(self.recu); self.r.fini.connect(self.termine); self.r.start()
+
+    def recu(self, m):
+        self.reponse += m
+        c = self.vue.textCursor(); c.movePosition(QTextCursor.MoveOperation.End); c.insertText(m)
+        self.vue.setTextCursor(c); self.vue.ensureCursorVisible()
+
+    def termine(self):
+        self.messages.append({"role": "assistant", "content": self.reponse})
+        self.vue.append("")
+        self.bouton.setEnabled(True)
+
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    app.setApplicationName("pou-ia"); app.setDesktopFileName("pou-ia")
+    w = Fenetre(); w.show()
+    sys.exit(app.exec())

@@ -1,0 +1,78 @@
+#!/usr/local/bin/python3.12
+"""pouOS — Texte en direct (comme Live Text du Mac), hors ligne avec Tesseract.
+
+  pou-texte              sélectionner une zone de l'écran -> texte copié
+  pou-texte IMAGE...     extraire le texte d'images (clic droit dans le gestionnaire de fichiers)
+  pou-texte --video F    extraire le texte de l'image affichée d'une vidéo (1 image / 2 s)
+Langues reconnues : français, portugais, espagnol, italien, allemand, polonais, japonais, anglais.
+"""
+import os, shutil, subprocess, sys, tempfile
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWidgets import QApplication, QDialog, QVBoxLayout, QPlainTextEdit, QPushButton, QHBoxLayout, QLabel
+
+LANGUES = "fra+por+spa+ita+deu+pol+eng+jpn"
+l = os.environ.get("LANG", "fr"); l = "ptbr" if l.startswith("pt_BR") else l[:2]
+T = {"fr": ("Texte reconnu", "Copier", "Fermer", "Aucun texte trouvé.", "Texte copié dans le presse-papiers."),
+     "ptbr": ("Texto reconhecido", "Copiar", "Fechar", "Nenhum texto encontrado.", "Texto copiado para a área de transferência."),
+     "en": ("Recognized text", "Copy", "Close", "No text found.", "Text copied to the clipboard.")}
+T["pt"] = T["ptbr"]
+L = T.get(l, T["en"])
+
+
+def ocr(img):
+    langues = LANGUES
+    dispo = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True).stdout.split()
+    langues = "+".join(x for x in LANGUES.split("+") if x in dispo) or "eng"
+    r = subprocess.run(["tesseract", img, "-", "-l", langues, "--psm", "3"], capture_output=True, text=True)
+    return r.stdout.strip()
+
+
+def capture():
+    f = tempfile.mktemp(suffix=".png")
+    subprocess.run(["spectacle", "--background", "--region", "--nonotify", "--output", f])
+    return f if os.path.exists(f) else None
+
+
+def video(fichier):
+    d = tempfile.mkdtemp()
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-i", fichier, "-vf", "fps=0.5", f"{d}/i%05d.png"])
+    textes, vus = [], set()
+    for f in sorted(os.listdir(d)):
+        t = ocr(os.path.join(d, f))
+        if t and t not in vus:
+            vus.add(t); textes.append(t)
+    shutil.rmtree(d, ignore_errors=True)
+    return "\n\n".join(textes)
+
+
+def main():
+    app = QApplication(sys.argv)
+    app.setDesktopFileName("pou-texte")
+    app.setWindowIcon(QIcon("/usr/local/share/pou/pou-logo-couleur.png") if "pou-texte" == "pou-apropos" else QIcon.fromTheme("pou-texte", QIcon("/usr/local/share/pou/pou-logo-couleur.png")))
+    args = sys.argv[1:]
+    if args and args[0] == "--video":
+        texte = video(args[1])
+    elif args:
+        VID = (".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v")
+        texte = "\n\n".join(video(a) if a.lower().endswith(VID) else ocr(a) for a in args)
+    else:
+        img = capture()
+        if not img:
+            return
+        texte = ocr(img); os.remove(img)
+    if texte:
+        app.clipboard().setText(texte)
+    d = QDialog(); d.setWindowTitle(L[0]); d.resize(560, 420)
+    v = QVBoxLayout(d)
+    info = QLabel(L[4] if texte else L[3]); v.addWidget(info)
+    e = QPlainTextEdit(texte); v.addWidget(e)
+    h = QHBoxLayout(); h.addStretch()
+    c = QPushButton(L[1]); c.clicked.connect(lambda: app.clipboard().setText(e.toPlainText())); h.addWidget(c)
+    f = QPushButton(L[2]); f.clicked.connect(d.close); h.addWidget(f)
+    v.addLayout(h)
+    d.exec()
+
+
+if __name__ == "__main__":
+    main()

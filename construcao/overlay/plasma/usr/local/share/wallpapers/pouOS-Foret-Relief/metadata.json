@@ -1,0 +1,12 @@
+{
+ "KPlugin": {
+  "Id": "pouOS-Foret-Relief",
+  "Name": "Forêt Relief",
+  "Authors": [
+   {
+    "Name": "Projet pouOS"
+   }
+  ],
+  "License": "CC0-1.0"
+ }
+}

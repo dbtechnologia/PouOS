@@ -1,0 +1,8 @@
+path: "/usr/local/share/applications"
+trigger: {
+	type: lua
+	sandbox: false
+	script: <<EOS
+pkg.exec({"/bin/sh", "/usr/local/sbin/pou-applications-maj"})
+EOS
+}

@@ -1,0 +1,4 @@
+#!/bin/sh
+# pouOS : FreeBSD n'a pas d'hibernation (S4) sur la plupart des PC ; repli sur la veille.
+/usr/sbin/acpiconf -s 4 2>/dev/null && exit 0
+exec /usr/local/lib/ConsoleKit/scripts/ck-system-suspend

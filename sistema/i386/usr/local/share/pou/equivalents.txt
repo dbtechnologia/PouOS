@@ -1,0 +1,40 @@
+# pouOS — équivalents natifs proposés par Canivete avant une couche de compatibilité.
+# motif dans le nom du fichier (minuscules)|paquet FreeBSD|fichier .desktop|nom affiché
+vlc|vlc|vlc.desktop|VLC
+firefox|firefox|firefox.desktop|Firefox
+chrome|chromium|chromium-browser.desktop|Chromium
+chromium|chromium|chromium-browser.desktop|Chromium
+thunderbird|thunderbird|thunderbird.desktop|Thunderbird
+libreoffice|libreoffice|libreoffice-startcenter.desktop|LibreOffice
+openoffice|libreoffice|libreoffice-startcenter.desktop|LibreOffice
+office|libreoffice|libreoffice-startcenter.desktop|LibreOffice
+wps|libreoffice|libreoffice-startcenter.desktop|LibreOffice
+gimp|gimp|gimp.desktop|GIMP
+photoshop|gimp|gimp.desktop|GIMP
+inkscape|inkscape|org.inkscape.Inkscape.desktop|Inkscape
+illustrator|inkscape|org.inkscape.Inkscape.desktop|Inkscape
+krita|krita|org.kde.krita.desktop|Krita
+blender|blender|blender.desktop|Blender
+audacity|audacity|audacity.desktop|Audacity
+obs|obs-studio|com.obsproject.Studio.desktop|OBS Studio
+kdenlive|kdenlive|org.kde.kdenlive.desktop|Kdenlive
+premiere|kdenlive|org.kde.kdenlive.desktop|Kdenlive
+shotcut|shotcut|org.shotcut.Shotcut.desktop|Shotcut
+handbrake|handbrake|fr.handbrake.ghb.desktop|HandBrake
+vscode|vscode|code-oss.desktop|VS Code
+visual studio code|vscode|code-oss.desktop|VS Code
+7z|7-zip|org.kde.ark.desktop|Ark
+winrar|7-zip|org.kde.ark.desktop|Ark
+winzip|7-zip|org.kde.ark.desktop|Ark
+notepad++|kate|org.kde.kate.desktop|Kate
+putty|putty|putty.desktop|PuTTY
+filezilla|filezilla|filezilla.desktop|FileZilla
+transmission|transmission-qt|transmission-qt.desktop|Transmission
+qbittorrent|qbittorrent|org.qbittorrent.qBittorrent.desktop|qBittorrent
+telegram|telegram-desktop|org.telegram.desktop.desktop|Telegram
+keepass|keepassxc|org.keepassxc.KeePassXC.desktop|KeePassXC
+steam|linux-steam-utils||Steam (Linux)
+zoom|zoom||Zoom
+spotify|spotify-qt||Spotify (spotify-qt)
+acrobat|okular|org.kde.okular.desktop|Okular
+adobereader|okular|org.kde.okular.desktop|Okular

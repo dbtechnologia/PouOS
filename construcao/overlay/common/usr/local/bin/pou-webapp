@@ -1,0 +1,158 @@
+#!/usr/local/bin/python3.12
+"""pou-webapp — applications Web de pouOS (WhatsApp, ChatGPT, Claude, Gemini) dans leur propre fenêtre.
+
+  pou-webapp whatsapp | chatgpt | claude | gemini
+
+Chaque application a sa fenêtre, son icône dans le Dock et sa session gardée (on reste connecté),
+séparée du navigateur. 64 bits : moteur Chromium de Qt (QtWebEngine) ; 32 bits : moteur WebKit
+(GNOME Web) ; à défaut, le navigateur du système. Ces services sont en ligne : sans Internet, une
+page explique que la connexion est nécessaire et propose l'IA locale de pouOS (hors ligne).
+"""
+import os, shutil, subprocess, sys, socket
+
+APPS = {
+    "whatsapp": ("WhatsApp", "https://web.whatsapp.com/", "pou-webapp-whatsapp"),
+    "chatgpt": ("ChatGPT", "https://chatgpt.com/", "pou-webapp-chatgpt"),
+    "claude": ("Claude", "https://claude.ai/", "pou-webapp-claude"),
+    "gemini": ("Gemini", "https://gemini.google.com/", "pou-webapp-gemini"),
+}
+LANGUES = ["fr", "ptbr", "pt", "es", "it", "de", "pl", "ja", "en"]
+HORS_LIGNE = {
+    "titre": ["Pas de connexion à Internet", "Sem conexão com a Internet", "Sem ligação à Internet", "Sin conexión a Internet",
+              "Nessuna connessione a Internet", "Keine Internetverbindung", "Brak połączenia z Internetem", "インターネットに接続されていません", "No Internet connection"],
+    "texte": ["%s est un service en ligne : il a besoin d'Internet. Connectez-vous (menu Réseau), puis réessayez. Sans Internet, l'IA locale de pouOS fonctionne hors ligne.",
+              "%s é um serviço on-line: precisa de Internet. Conecte-se (menu Rede) e tente de novo. Sem Internet, a IA local do pouOS funciona off-line.",
+              "%s é um serviço online: precisa de Internet. Ligue-se (menu Rede) e tente de novo. Sem Internet, a IA local do pouOS funciona offline.",
+              "%s es un servicio en línea: necesita Internet. Conéctese (menú Red) e inténtelo de nuevo. Sin Internet, la IA local de pouOS funciona sin conexión.",
+              "%s è un servizio online: serve Internet. Connettiti (menu Rete) e riprova. Senza Internet, l'IA locale di pouOS funziona offline.",
+              "%s ist ein Online-Dienst und braucht Internet. Verbinden Sie sich (Menü Netzwerk) und versuchen Sie es erneut. Ohne Internet funktioniert die lokale KI von pouOS offline.",
+              "%s to usługa online: wymaga Internetu. Połącz się (menu Sieć) i spróbuj ponownie. Bez Internetu lokalna SI pouOS działa offline.",
+              "%s はオンラインサービスのため、インターネットが必要です。接続してから(ネットワークメニュー)再試行してください。オフラインでは pouOS のローカルAIが使えます。",
+              "%s is an online service and needs the Internet. Connect (Network menu), then try again. Without the Internet, pouOS's local AI works offline."],
+    "reessayer": ["Réessayer", "Tentar de novo", "Tentar de novo", "Reintentar", "Riprova", "Erneut versuchen", "Spróbuj ponownie", "再試行", "Try again"],
+    "ia": ["Ouvrir l'IA locale", "Abrir a IA local", "Abrir a IA local", "Abrir la IA local", "Apri l'IA locale", "Lokale KI öffnen", "Otwórz lokalną SI", "ローカルAIを開く", "Open local AI"],
+}
+
+
+def langue():
+    for v in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        l = os.environ.get(v, "")
+        if l:
+            l = l.split(".")[0].replace("-", "_")
+            if l.startswith("pt_BR"):
+                return "ptbr"
+            if l[:2] in LANGUES:
+                return l[:2]
+    return "fr"
+
+
+def tr(cle, *a):
+    s = HORS_LIGNE[cle][LANGUES.index(langue())]
+    return s % a if a else s
+
+
+def en_ligne(url, delai=4):
+    hote = url.split("/")[2]
+    try:
+        socket.create_connection((hote, 443), timeout=delai).close()
+        return True
+    except OSError:
+        return False
+
+
+def page_hors_ligne(nom, url):
+    return """<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+body{font-family:Inter,sans-serif;display:flex;align-items:center;justify-content:center;height:96vh;margin:0;background:#f5f5f7;color:#1d1d1f}
+@media (prefers-color-scheme: dark){body{background:#1c1c1e;color:#f5f5f7}}
+.c{max-width:520px;text-align:center;padding:24px}h1{font-size:22px;font-weight:600}p{font-size:14px;line-height:1.5;opacity:.85}
+a{display:inline-block;margin:8px;padding:8px 18px;border-radius:8px;background:#007aff;color:#fff;text-decoration:none;font-size:14px}
+a.s{background:transparent;color:#007aff;border:1px solid #007aff}</style></head><body><div class="c">
+<h1>%s</h1><p>%s</p><a href="%s">%s</a><a class="s" href="pou-ia:">%s</a></div></body></html>""" % (
+        tr("titre"), tr("texte", nom), url, tr("reessayer"), tr("ia"))
+
+
+def profil(cle):
+    d = os.path.expanduser("~/.local/share/pou/webapps/" + cle)
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def qt(cle, nom, url, icone):
+    from PyQt6.QtCore import QUrl, Qt
+    from PyQt6.QtGui import QIcon, QDesktopServices
+    from PyQt6.QtWidgets import QApplication, QMainWindow
+    from PyQt6.QtWebEngineCore import QWebEngineProfile, QWebEnginePage, QWebEngineSettings
+    from PyQt6.QtWebEngineWidgets import QWebEngineView
+    app = QApplication(sys.argv)
+    app.setApplicationName(nom); app.setDesktopFileName(icone); app.setWindowIcon(QIcon("/usr/local/share/pou/icones/%s.svg" % icone))
+    pr = QWebEngineProfile("pou-" + cle, app)
+    base = profil(cle)
+    pr.setPersistentStoragePath(os.path.join(base, "stockage")); pr.setCachePath(os.path.join(base, "cache"))
+    pr.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
+    pr.setHttpUserAgent(" ".join(p for p in pr.httpUserAgent().split() if not p.startswith("QtWebEngine/")))
+    pr.setDownloadPath(os.path.expanduser("~/Downloads"))
+    pr.downloadRequested.connect(lambda d: d.accept())
+    for a in ("ScrollAnimatorEnabled", "FullScreenSupportEnabled", "PlaybackRequiresUserGesture"):
+        attr = getattr(QWebEngineSettings.WebAttribute, a, None)
+        if attr is not None:
+            pr.settings().setAttribute(attr, a != "PlaybackRequiresUserGesture")
+    hote = url.split("/")[2]
+
+    class Page(QWebEnginePage):
+        def acceptNavigationRequest(self, u, typ, principal):
+            if u.scheme() == "pou-ia":
+                subprocess.Popen(["/usr/local/bin/pou-ia"]); return False
+            if principal and typ == QWebEnginePage.NavigationType.NavigationTypeLinkClicked and u.host() and \
+                    not (u.host() == hote or u.host().endswith("." + hote.split(".", 1)[-1])) and "accounts.google" not in u.host() \
+                    and "auth" not in u.host() and "login" not in u.host():
+                QDesktopServices.openUrl(u); return False     # liens externes : navigateur habituel
+            return True
+
+        def createWindow(self, typ):                        # fenêtres de connexion (Google, Apple…) dans l'application
+            v = QWebEngineView(); p = Page(pr, v); v.setPage(p); v.resize(520, 680); v.show()
+            fen.enfants.append(v); return p
+
+    fen = QMainWindow(); fen.enfants = []
+    vue = QWebEngineView(); page = Page(pr, vue); vue.setPage(page)
+    # micro, caméra, notifications : accordés à ce service (comme une application installée)
+    if hasattr(page, "permissionRequested"):
+        page.permissionRequested.connect(lambda perm: perm.grant())
+    elif hasattr(page, "featurePermissionRequested"):
+        page.featurePermissionRequested.connect(lambda o, f: page.setFeaturePermission(o, f, QWebEnginePage.PermissionPolicy.PermissionGrantedByUser))
+    vue.titleChanged.connect(lambda t_: fen.setWindowTitle(t_ if nom.lower() in t_.lower() else "%s — %s" % (nom, t_) if t_ else nom))
+    fen.setCentralWidget(vue); fen.setWindowTitle(nom)
+    g = app.primaryScreen().availableGeometry()
+    fen.resize(min(1180, g.width() - 16), min(820, g.height() - 40))
+    if en_ligne(url):
+        vue.load(QUrl(url))
+    else:
+        vue.setHtml(page_hors_ligne(nom, url), QUrl(url))
+    fen.show()
+    return app.exec()
+
+
+def main(a):
+    cle = (a[1] if len(a) > 1 else "").lower()
+    if cle not in APPS:
+        print(__doc__); return 2
+    nom, url, icone = APPS[cle]
+    try:
+        import PyQt6.QtWebEngineWidgets  # noqa: F401
+        return qt(cle, nom, url, icone)
+    except ImportError:
+        pass
+    if shutil.which("epiphany"):          # 32 bits : WebKit, profil séparé (session gardée)
+        if not en_ligne(url):
+            f = os.path.join(profil(cle), "hors-ligne.html")
+            import re
+            open(f, "w", encoding="utf-8").write(re.sub(r'<a class="s" href="pou-ia:">[^<]*</a>', "", page_hors_ligne(nom, url)))
+            url = "file://" + f
+        os.execvp("epiphany", ["epiphany", "--profile=" + profil(cle), "--new-window", url])
+    for b in ("firefox", "chromium", "xdg-open"):
+        if shutil.which(b):
+            os.execvp(b, [b, url])
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

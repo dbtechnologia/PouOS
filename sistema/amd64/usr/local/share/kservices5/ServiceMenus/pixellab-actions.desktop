@@ -1,0 +1,31 @@
+[Desktop Entry]
+Type=Service
+MimeType=image/png;image/jpeg;image/webp;image/tiff;image/bmp;
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+Actions=remover-fundo;remover-texto;aprimorar;ampliar;vetorizar;
+X-KDE-Submenu=PixelLab
+
+[Desktop Action remover-fundo]
+Name=Remover fundo
+Icon=pixellab
+Exec=env PIXELLAB_NOTIFY=1 pixellab --cli remover-fundo %F
+
+[Desktop Action remover-texto]
+Name=Remover textos e logomarcas
+Icon=pixellab
+Exec=env PIXELLAB_NOTIFY=1 pixellab --cli remover-texto %F
+
+[Desktop Action aprimorar]
+Name=Aprimorar
+Icon=pixellab
+Exec=env PIXELLAB_NOTIFY=1 pixellab --cli aprimorar %F
+
+[Desktop Action ampliar]
+Name=Ampliar 2×
+Icon=pixellab
+Exec=env PIXELLAB_NOTIFY=1 pixellab --cli ampliar --fator 2 %F
+
+[Desktop Action vetorizar]
+Name=Vetorizar (SVG)
+Icon=pixellab
+Exec=env PIXELLAB_NOTIFY=1 pixellab --cli vetorizar %F

@@ -1,0 +1,357 @@
+#!/usr/local/bin/python3.12
+"""pou-sauvegarde — sauvegarde automatique par instantanés (équivalent de Time Machine).
+
+Chaque sauvegarde est un dossier complet daté ; les fichiers inchangés sont des liens durs
+(rsync --link-dest), donc seuls les changements occupent de la place. Fonctionne sur tout
+disque, interne ou externe (USB, carte SD, second disque…), quel que soit son format :
+  - UFS, ZFS, ext2/3/4, NTFS (ntfs-3g), HFS+ en écriture… : directement dans le dossier ;
+  - FAT32, exFAT ou tout format sans liens durs ni droits Unix : dans un « paquet » *.pousauve
+    (bandes de 256 Mio assemblées en volume UFS, comme le sparsebundle de Time Machine), qui
+    grandit tout seul selon les besoins. Le choix est fait automatiquement en testant le disque.
+Conservation : toutes les sauvegardes des dernières 24 h, une par jour pendant 30 jours,
+puis une par semaine ; les plus anciennes sont supprimées si le disque est presque plein.
+
+  pou-sauvegarde etat | disques | configurer <dossier> [actif|inactif] | lancer | liste | racine | detacher
+  pou-sauvegarde restaurer <instantané> <chemin relatif> [dossier de destination]
+  pou-sauvegarde boucle        (lancé automatiquement à l'ouverture de session)
+"""
+import datetime, json, os, shutil, socket, subprocess, sys, time
+
+HOME = os.path.expanduser("~")
+CONF = os.path.join(HOME, ".config/pou/sauvegarde.json")
+RACINE = "Sauvegardes-pouOS"
+EXCLURE = [".cache/", ".local/share/Trash/", "*.part", ".thumbnails/", ".local/share/pou/wine/*/drive_c/windows/"]
+FORMAT = "%Y-%m-%d-%H%M%S"
+AIDE = ["doas", "-n", "/usr/local/libexec/pou-sauvegarde-aide"]
+PAQUET = RACINE + ".pousauve"
+GIO = 1 << 30
+MIO = 1 << 20
+
+
+def lire():
+    try:
+        return json.load(open(CONF))
+    except (OSError, ValueError):
+        return {"destination": "", "actif": False}
+
+
+def ecrire(c):
+    os.makedirs(os.path.dirname(CONF), exist_ok=True)
+    json.dump(c, open(CONF, "w"))
+
+
+def hote():
+    return socket.gethostname().split(".")[0] or "pouos"
+
+
+def capable(dest):
+    """Le disque garde-t-il liens durs, liens symboliques et droits Unix ? (test réel, sans deviner le format)"""
+    t = os.path.join(dest, ".pou-test-%d" % os.getpid())
+    try:
+        os.makedirs(t)
+        a = os.path.join(t, "a"); open(a, "w").write("x")
+        os.chmod(a, 0o640)
+        if (os.stat(a).st_mode & 0o777) != 0o640:
+            return False
+        os.link(a, os.path.join(t, "b"))
+        os.symlink("a", os.path.join(t, "c"))
+        open(os.path.join(t, "Nom:é?"), "w").close()
+        return os.stat(os.path.join(t, "b")).st_nlink == 2
+    except OSError:
+        return False
+    finally:
+        shutil.rmtree(t, ignore_errors=True)
+
+
+def mode_paquet(c=None):
+    c = c or lire()
+    d = c.get("destination", "")
+    if not d:
+        return False
+    if os.path.isdir(os.path.join(d, PAQUET)):
+        return True
+    if os.path.isdir(os.path.join(d, RACINE)):
+        return False
+    if "paquet" in c:
+        return bool(c["paquet"])
+    if not monte(d):
+        return False
+    c["paquet"] = not capable(d); ecrire(c)
+    return c["paquet"]
+
+
+def point_paquet():
+    return "/var/run/pou-tm/%s-%s" % (os.getuid(), hote())
+
+
+def aide(*a, t=3600):
+    try:
+        r = subprocess.run(AIDE + list(a), capture_output=True, text=True, timeout=t)
+        return (r.stdout or r.stderr).strip()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return "ERREUR %s" % e
+
+
+def taille_home():
+    try:
+        out = subprocess.run(["du", "-sk", "-I", ".cache", HOME], capture_output=True, text=True, timeout=600).stdout
+        return int(out.split()[0]) * 1024
+    except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
+        return 8 * GIO
+
+
+def attacher(creer=False):
+    """Monte le paquet (le crée si besoin) ; renvoie le point de montage ou ''."""
+    c = lire(); p = os.path.join(c["destination"], PAQUET); pt = point_paquet()
+    if os.path.ismount(pt):
+        return pt
+    if not os.path.isdir(os.path.join(p, "bandes")):
+        if not creer:
+            return ""
+        st = os.statvfs(c["destination"]); libre = st.f_bavail * st.f_frsize
+        # taille de départ = les données à sauvegarder + 20 % ; le paquet grandit ensuite au besoin
+        m = int(min(libre * 0.9, taille_home() * 1.2 + 512 * MIO) // MIO)
+        if m < 512:
+            return ""
+        r = aide("creer", p, str(m), t=6 * 3600)
+        if not r.startswith("ok"):
+            print(r); return ""
+    r = aide("attacher", p, pt, t=900)
+    return pt if r.startswith("ok") and os.path.ismount(pt) else ""
+
+
+def detacher():
+    c = lire()
+    if c.get("destination") and os.path.ismount(point_paquet()):
+        aide("detacher", os.path.join(c["destination"], PAQUET), point_paquet(), t=300)
+
+
+def agrandir(besoin):
+    """Ajoute des bandes quand le volume du paquet manque de place (jamais plus que ce que le disque a de libre)."""
+    c = lire(); pt = point_paquet()
+    st = os.statvfs(pt); libre_vol = st.f_bavail * st.f_frsize; total = st.f_blocks * st.f_frsize
+    if libre_vol > max(besoin * 1.1, 256 * MIO, total * 0.1):
+        return
+    sh = os.statvfs(c["destination"]); libre_disque = sh.f_bavail * sh.f_frsize
+    m = int(min(libre_disque * 0.9, max(besoin * 1.2, total * 0.25, 512 * MIO)) // MIO)
+    if m >= 256:
+        aide("agrandir", os.path.join(c["destination"], PAQUET), str(m), t=6 * 3600)
+
+
+def dossier():
+    c = lire()
+    if not c.get("destination"):
+        return ""
+    if mode_paquet(c):
+        pt = point_paquet()
+        return os.path.join(pt, hote()) if os.path.ismount(pt) else ""
+    return os.path.join(c["destination"], RACINE, hote())
+
+
+def index_paquet():
+    c = lire()
+    try:
+        return json.load(open(os.path.join(c["destination"], PAQUET, "index-%s.json" % hote())))
+    except (OSError, ValueError, KeyError):
+        return []
+
+
+def ecrire_index(liste):
+    c = lire()
+    try:
+        json.dump(liste, open(os.path.join(c["destination"], PAQUET, "index-%s.json" % hote()), "w"))
+    except OSError:
+        pass
+
+
+def instantanes():
+    d = dossier()
+    if not d and mode_paquet():
+        return index_paquet()          # paquet démonté : liste gardée à côté des bandes
+    try:
+        return sorted(x for x in os.listdir(d) if len(x) == 17 and x[4] == "-" and os.path.isdir(os.path.join(d, x)))
+    except OSError:
+        return []
+
+
+def monte(chemin):
+    return bool(chemin) and os.path.isdir(chemin) and os.access(chemin, os.W_OK)
+
+
+def disques():
+    res = []
+    try:
+        out = subprocess.run(["df", "-k"], capture_output=True, text=True, timeout=8).stdout.splitlines()[1:]
+    except (OSError, subprocess.TimeoutExpired):
+        out = []
+    vus = set()
+    for l in out:
+        p = l.split()
+        if len(p) < 6:
+            continue
+        pt = p[-1]
+        if pt in vus or not os.access(pt, os.W_OK) or p[0].split("/")[-1].startswith(("md", "concat")):
+            continue
+        externe = pt.startswith(("/media/", "/mnt/", "/run/media/"))
+        systeme = pt in ("/", "/home", "/usr/home", "/tmp", "/var", "/usr", "/boot", "/conf", "/root") or \
+            pt.startswith(("/dev", "/proc", "/compat", "/var/", "/usr/", "/boot/", "/tmp/", "/conf/", "/home/", "/usr/home/", "/cdrom", "/rescue"))
+        if externe or (not systeme and p[0].startswith("/dev/")):
+            vus.add(pt)
+            res.append({"point": pt, "libre": int(p[3]) * 1024, "total": int(p[1]) * 1024, "nom": os.path.basename(pt) or pt})
+    return res
+
+
+def etat():
+    c = lire()
+    s = instantanes()
+    libre = 0
+    if monte(c.get("destination")):
+        st = os.statvfs(c["destination"]); libre = st.f_bavail * st.f_frsize
+    return {"destination": c.get("destination", ""), "actif": bool(c.get("actif")), "disponible": monte(c.get("destination")),
+            "paquet": mode_paquet(c) if c.get("destination") else False,
+            "nombre": len(s), "dernier": s[-1] if s else "", "libre": libre, "en_cours": os.path.exists(verrou())}
+
+
+def verrou():
+    return os.path.join(HOME, ".cache/pou-sauvegarde.lock")
+
+
+def purger(forcer_espace=False):
+    s = instantanes()
+    d = dossier()
+    now = datetime.datetime.now()
+    garder, jours, semaines = set(), set(), set()
+    for x in reversed(s):
+        t = datetime.datetime.strptime(x, FORMAT)
+        age = now - t
+        if age <= datetime.timedelta(hours=24):
+            garder.add(x)
+        elif age <= datetime.timedelta(days=30):
+            j = t.date()
+            if j not in jours:
+                jours.add(j); garder.add(x)
+        else:
+            w = t.isocalendar()[:2]
+            if w not in semaines:
+                semaines.add(w); garder.add(x)
+    if s:
+        garder.add(s[-1])
+    for x in s:
+        if x not in garder:
+            shutil.rmtree(os.path.join(d, x), ignore_errors=True)
+    # manque de place : supprimer les plus anciennes (jamais la dernière)
+    while forcer_espace and len(instantanes()) > 1:
+        st = os.statvfs(d)
+        if st.f_bavail / max(st.f_blocks, 1) > 0.05:
+            break
+        shutil.rmtree(os.path.join(d, instantanes()[0]), ignore_errors=True)
+
+
+def lancer():
+    c = lire()
+    if not monte(c.get("destination")):
+        print("destination indisponible"); return 3
+    if os.path.exists(verrou()) and time.time() - os.path.getmtime(verrou()) < 6 * 3600:
+        print("déjà en cours"); return 0
+    os.makedirs(os.path.dirname(verrou()), exist_ok=True)
+    open(verrou(), "w").write(str(os.getpid()))
+    paquet = mode_paquet(c)
+    try:
+        if paquet:
+            if not attacher(creer=True):
+                print("paquet de sauvegarde indisponible"); return 3
+            agrandir(taille_home() if not instantanes() else 256 * MIO)
+        d = dossier(); os.makedirs(d, exist_ok=True)
+        nom = datetime.datetime.now().strftime(FORMAT)
+        tmp = os.path.join(d, "." + nom + ".partiel")
+        prec = instantanes()
+        cmd = ["rsync", "-a", "--delete", "--numeric-ids"] + ["--exclude=" + e for e in EXCLURE]
+        if prec:
+            cmd.append("--link-dest=" + os.path.join(d, prec[-1]))
+        cmd += [HOME.rstrip("/") + "/", tmp + "/"]
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        if paquet and r.returncode == 11 or "No space left" in (r.stderr or ""):
+            if paquet:                                # volume plein : agrandir et reprendre (rsync reprend où il était)
+                agrandir(taille_home()); d = dossier(); tmp = os.path.join(d, "." + nom + ".partiel")
+                cmd[-1] = tmp + "/"
+                r = subprocess.run(cmd, capture_output=True, text=True)
+            else:
+                purger(True); r = subprocess.run(cmd, capture_output=True, text=True)
+        if r.returncode not in (0, 23, 24):       # 23/24 : fichiers illisibles ou disparus : acceptable
+            shutil.rmtree(tmp, ignore_errors=True)
+            print("échec rsync (%d) %s" % (r.returncode, r.stderr[-200:])); return 1
+        os.rename(tmp, os.path.join(d, nom))
+        purger(True)
+        if paquet:
+            ecrire_index(instantanes())
+        print("ok " + nom)
+        return 0
+    finally:
+        if paquet:
+            detacher()
+        try:
+            os.remove(verrou())
+        except OSError:
+            pass
+
+
+def restaurer(snap, rel, dest=None):
+    if mode_paquet() and not attacher():
+        print("paquet de sauvegarde indisponible"); return 3
+    d = dossier()
+    src = os.path.normpath(os.path.join(d, snap, rel))
+    if not src.startswith(os.path.join(d, snap)) or not os.path.exists(src):
+        print("introuvable"); return 2
+    dest = dest or os.path.join(HOME, "Restauré")
+    os.makedirs(dest, exist_ok=True)
+    r = subprocess.run(["rsync", "-a", src, dest + "/"], capture_output=True, text=True)
+    print("ok " + dest if r.returncode == 0 else "échec " + r.stderr[-200:])
+    return r.returncode
+
+
+def boucle():
+    while True:
+        c = lire()
+        if c.get("actif") and monte(c.get("destination")):
+            s = instantanes()
+            if not s or (datetime.datetime.now() - datetime.datetime.strptime(s[-1], FORMAT)) > datetime.timedelta(minutes=55):
+                lancer()
+        time.sleep(300)
+
+
+def main(a):
+    c = a[1] if len(a) > 1 else "etat"
+    if c == "etat":
+        print(json.dumps(etat()))
+    elif c == "disques":
+        print(json.dumps(disques()))
+    elif c == "configurer":
+        cf = lire()
+        if len(a) > 2:
+            if cf.get("destination") != a[2]:
+                detacher(); cf.pop("paquet", None)
+            cf["destination"] = a[2]
+        if len(a) > 3:
+            cf["actif"] = a[3] == "actif"
+        ecrire(cf); print("ok")
+    elif c == "lancer":
+        return lancer()
+    elif c == "liste":
+        print(json.dumps(instantanes()))
+    elif c == "racine":                       # dossier à parcourir (monte le paquet si besoin)
+        if mode_paquet() and not attacher():
+            print(""); return 3
+        print(dossier())
+    elif c == "detacher":
+        detacher(); print("ok")
+    elif c == "restaurer" and len(a) > 3:
+        return restaurer(a[2], a[3], a[4] if len(a) > 4 else None)
+    elif c == "boucle":
+        boucle()
+    else:
+        print(__doc__); return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

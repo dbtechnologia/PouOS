@@ -1,0 +1,239 @@
+#!/usr/local/bin/python3.12
+"""pouOS — Multi-liens : utilise ensemble toutes les connexions Internet disponibles.
+
+  pou-multilien           un passage : détecte les liens, vérifie leur santé, règle le pare-feu et la route par défaut
+  pou-multilien etat      JSON : liens, santé, poids, état de la répartition (lu par Réglages)
+  pou-multilien activer | desactiver
+  pou-multilien regles    affiche les règles pf qui seraient appliquées (essai, ne change rien)
+
+Principe (FreeBSD n'a pas MPTCP) : chaque NOUVELLE connexion est envoyée sur un lien différent, au prorata
+d'un poids (Ethernet > Wi-Fi ≈ partage USB > Bluetooth), et reste sur ce lien jusqu'à sa fin (pf route-to,
+round-robin, sticky-address). Wi-Fi + Ethernet + partage USB + Bluetooth travaillent donc EN MÊME TEMPS :
+le débit total de plusieurs téléchargements ou onglets s'additionne, et si un lien tombe, il est retiré en
+quelques secondes sans couper les autres. Un seul fichier téléchargé par une seule connexion reste limité
+à la vitesse d'un lien (les gestionnaires de téléchargement qui ouvrent plusieurs connexions, comme les
+navigateurs, profitent de tous les liens).
+Appelé toutes les 5 s par le démon de branchement à chaud (rc.d/pou_hotplug), en tant que root.
+"""
+import json, os, re, subprocess, sys, time
+
+CONF = "/usr/local/etc/pou/multilien.conf"
+ETAT = "/var/run/pou-multilien.json"
+ANCRE = "pou/multilien"
+SONDE = "9.9.9.9"            # adresse jointe par chaque lien (route temporaire, uniquement pour cette adresse)
+SONDE2 = "1.1.1.1"
+SANS = ("lo", "pflog", "pfsync", "enc", "bridge", "epair", "tap", "tun", "ng", "wg", "lagg", "vlan", "gif", "gre", "disc", "ipfw", "vtnet_")
+POIDS = {"eth": 3, "wifi": 2, "usb": 2, "bt": 1}
+GENRE_ORDRE = {"eth": 0, "usb": 1, "wifi": 2, "bt": 3}
+
+
+def sh(*cmd, t=6):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=t)
+        return r.returncode, r.stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return 1, ""
+
+
+def actif():
+    try:
+        for l in open(CONF):
+            if l.strip().startswith("ACTIF="):
+                return l.split("=", 1)[1].strip().strip('"') != "0"
+    except OSError:
+        pass
+    return True
+
+
+def regler(on):
+    os.makedirs(os.path.dirname(CONF), exist_ok=True)
+    open(CONF, "w").write("ACTIF=%d\n" % (1 if on else 0))
+
+
+def genre(nom):
+    if nom.startswith("wlan"):
+        return "wifi"
+    if nom.startswith(("ue", "ipheth", "cdce", "urndis", "ure", "axe", "axge", "aue", "cue", "kue", "udav", "rue", "mos")):
+        return "usb"
+    if nom.startswith(("bnep", "ubt", "ng_bt", "btpan")):
+        return "bt"
+    return "eth"
+
+
+def passerelle_bail(nom):
+    """Passerelle (option routers) du dernier bail DHCP de l'interface, sans mélanger les interfaces."""
+    for f in ("/var/db/dhclient.leases.%s" % nom, "/var/db/dhclient.leases"):
+        try:
+            texte = open(f).read()
+        except OSError:
+            continue
+        blocs = re.findall(r"lease\s*\{(.*?)\n\}", texte, re.S)
+        for b in reversed(blocs):
+            if re.search(r'interface\s+"%s"' % re.escape(nom), b):
+                m = re.search(r"option routers\s+([0-9.]+)", b)
+                if m:
+                    return m.group(1)
+    return ""
+
+
+def passerelle_route(nom):
+    """À défaut : la route par défaut actuelle si elle sort par cette interface."""
+    _, out = sh("netstat", "-rn", "-f", "inet")
+    for l in out.splitlines():
+        c = l.split()
+        if len(c) >= 4 and c[0] == "default" and c[3] == nom:
+            return c[1]
+    return ""
+
+
+def liens():
+    _, noms = sh("ifconfig", "-l")
+    res = []
+    for n in noms.split():
+        if n.startswith(SANS) or re.match(r"^(lo|pflog)\d*$", n):
+            continue
+        _, out = sh("ifconfig", n)
+        if "UP" not in out.split("\n")[0]:
+            continue
+        m = re.search(r"\tinet\s+([0-9.]+)\s+netmask\s+(0x[0-9a-f]+)", out)
+        if not m:
+            continue
+        ip = m.group(1)
+        if ip.startswith("169.254."):
+            continue
+        st = re.search(r"\tstatus:\s*(\S.*)", out)
+        if st and st.group(1).strip() not in ("active", "associated"):
+            continue
+        gw = passerelle_bail(n) or passerelle_route(n)
+        if not gw:
+            continue
+        g = genre(n)
+        res.append({"nom": n, "ip": ip, "passerelle": gw, "genre": g, "poids": POIDS[g], "media": (re.search(r"media:\s*(.*)", out) or [0, ""])[1].strip()})
+    res.sort(key=lambda x: (GENRE_ORDRE[x["genre"]], x["nom"]))
+    return res
+
+
+def sain(l):
+    """Le lien joint-il vraiment Internet ? Route temporaire vers une adresse de sonde, uniquement par ce lien."""
+    ok = False
+    for cible in (SONDE, SONDE2):
+        sh("route", "-q", "delete", "-host", cible)
+        c, _ = sh("route", "-q", "add", "-host", cible, l["passerelle"])
+        if c != 0:
+            sh("route", "-q", "delete", "-host", cible)
+            continue
+        c, _ = sh("ping", "-q", "-c", "1", "-t", "2", "-S", l["ip"], cible, t=5)
+        sh("route", "-q", "delete", "-host", cible)
+        if c == 0:
+            ok = True
+            break
+    return ok
+
+
+def regles(sains):
+    """Règles pf : traduction (NAT) par lien, puis répartition des nouvelles connexions entre les liens sains."""
+    nat = []
+    for l in sains:
+        nat.append("nat on %s inet from ! (%s) to any -> (%s)" % (l["nom"], l["nom"], l["nom"]))
+    liste = []
+    for l in sains:
+        liste += ["(%s %s)" % (l["nom"], l["passerelle"])] * l["poids"]
+    filtre = "pass out inet proto { tcp udp } from any to ! <pou_locaux> route-to { %s } round-robin sticky-address keep state" % " ".join(liste)
+    return nat, [filtre]
+
+
+def pf_appliquer(sains):
+    nat, filtre = regles(sains)
+    # table des réseaux locaux : jamais routés vers un autre lien
+    texte = "table <pou_locaux> const { 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 224.0.0.0/4 127.0.0.0/8 }\n"
+    texte += "\n".join(nat) + "\n" + "\n".join(filtre) + "\n"
+    p = subprocess.run(["pfctl", "-a", ANCRE, "-f", "-"], input=texte, text=True, capture_output=True)
+    return p.returncode == 0, p.stderr
+
+
+def pf_vider():
+    sh("pfctl", "-a", ANCRE, "-F", "all")
+
+
+def route_defaut(sains):
+    """Une seule route par défaut, sur le meilleur lien sain : bascule automatique si un lien tombe."""
+    if not sains:
+        return ""
+    meilleur = sains[0]
+    _, out = sh("netstat", "-rn", "-f", "inet")
+    actuelle = ""
+    for l in out.splitlines():
+        c = l.split()
+        if len(c) >= 4 and c[0] == "default":
+            actuelle = c[1]
+    noms_sains = {s["passerelle"] for s in sains}
+    if actuelle not in noms_sains:
+        c, _ = sh("route", "-q", "change", "default", meilleur["passerelle"])
+        if c != 0:
+            sh("route", "-q", "add", "default", meilleur["passerelle"])
+    return meilleur["passerelle"]
+
+
+def passage():
+    ls = liens()
+    sante = {}
+    try:
+        ancien = json.load(open(ETAT)).get("sante", {})
+    except (OSError, ValueError):
+        ancien = {}
+    maintenant = time.time()
+    for l in ls:
+        cle = l["nom"] + "|" + l["passerelle"]
+        a = ancien.get(cle, {})
+        # sonde toutes les 15 s (tout de suite pour un nouveau lien)
+        if a and maintenant - a.get("t", 0) < 15:
+            sante[cle] = a
+        else:
+            sante[cle] = {"ok": sain(l), "t": maintenant}
+        l["sain"] = sante[cle]["ok"]
+    sains = [l for l in ls if l["sain"]]
+    etat = {"actif": actif(), "liens": ls, "sante": sante, "combine": False, "total_poids": sum(l["poids"] for l in sains),
+            "horodatage": maintenant}
+    if not actif() or len(sains) < 2:
+        pf_vider()
+        if sains:
+            route_defaut(sains)
+    else:
+        ok, err = pf_appliquer(sains)
+        etat["combine"] = ok
+        if not ok:
+            etat["erreur"] = err.strip()[-200:]
+            pf_vider()
+        route_defaut(sains)
+    tmp = ETAT + ".tmp"
+    open(tmp, "w").write(json.dumps(etat))
+    os.replace(tmp, ETAT)
+    return etat
+
+
+def main(a):
+    c = a[1] if len(a) > 1 else "passage"
+    if c == "passage":
+        passage()
+    elif c == "etat":
+        try:
+            print(open(ETAT).read())
+        except OSError:
+            print(json.dumps({"actif": actif(), "liens": [], "combine": False}))
+    elif c == "activer":
+        regler(True)
+    elif c == "desactiver":
+        regler(False)
+        pf_vider()
+    elif c == "regles":
+        nat, filtre = regles([dict(nom="em0", passerelle="192.168.1.1", poids=3), dict(nom="wlan0", passerelle="192.168.2.1", poids=2),
+                              dict(nom="ue0", passerelle="192.168.42.129", poids=2)])
+        print("\n".join(nat + filtre))
+    else:
+        print(__doc__)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -1,0 +1,253 @@
+#!/usr/local/bin/python3.12
+"""pou-kext — gestion des pilotes pouOS en paquets .kext (comme kextstat/kextload sur Mac).
+
+  pou-kext lister [famille]          pilotes par famille, fabricant, génération (● = chargé)
+  pou-kext info NOM                  détails d'un pilote (modules, matériel reconnu)
+  pou-kext detecter                  pilotes correspondant au matériel de ce PC
+  pou-kext charger NOM               charge les modules (kldload)
+  pou-kext decharger NOM             décharge les modules
+  pou-kext demarrage NOM [oui|non]   charger (ou non) ce pilote à chaque démarrage
+  pou-kext creer NOM fichier.ko... [--fabricant F] [--generation G] [--famille F]
+                                     crée un paquet NOM.kext dans le dossier courant
+  pou-kext empaqueter NOM.kext       produit NOM.kext.tar.zst (à partager)
+  pou-kext installer NOM.kext|NOM.kext.tar.zst
+                                     installe dans /Library/Extensions (pilotes tiers)
+  pou-kext supprimer NOM             retire un pilote tiers
+  pou-kext reconstruire              régénère l'index des modules (linker.hints)
+
+Pilotes système : /System/Library/Extensions   (fournis avec pouOS)
+Pilotes tiers   : /Library/Extensions          (installés par l'utilisateur)
+"""
+import glob, os, plistlib, re, shutil, subprocess, sys, tarfile, tempfile
+
+SYS = "/System/Library/Extensions"
+TIERS = "/Library/Extensions"
+MODULES_TIERS = "/boot/modules"
+
+
+def tous():
+    """{nom: (chemin_kext, info)}"""
+    res = {}
+    for base in (SYS, TIERS):
+        for p in glob.glob(base + "/**/*.kext", recursive=True):
+            try:
+                with open(os.path.join(p, "Contents/Info.plist"), "rb") as f:
+                    info = plistlib.load(f)
+            except (OSError, plistlib.InvalidFileException):
+                continue
+            res[info.get("CFBundleName", os.path.basename(p)[:-5])] = (p, info)
+    return res
+
+
+def charges():
+    out = subprocess.run(["kldstat"], capture_output=True, text=True).stdout
+    return {l.split()[-1][:-3] for l in out.splitlines()[1:] if l.strip().endswith(".ko")}
+
+
+def pci():
+    """Liste (vendeur, classe) des périphériques PCI présents, en hexadécimal sans 0x."""
+    res = []
+    for l in subprocess.run(["pciconf", "-l"], capture_output=True, text=True).stdout.splitlines():
+        v = re.search(r"vendor=0x([0-9a-f]{4})", l)
+        c = re.search(r"class=0x([0-9a-f]{6})", l)
+        if v and c:
+            res.append((v.group(1), c.group(1)))
+    return res
+
+
+def correspond(info, materiel, usb=False):
+    for p in info.get("IOKitPersonalities", []):
+        if p.get("IOProviderClass") == "IOUSBDevice":
+            if usb:
+                return True
+            continue
+        v = p.get("IOPCIVendor", "")[2:]
+        c = p.get("IOPCIClass", "")[2:]
+        for mv, mc in materiel:
+            if (not v or v == mv) and (not c or mc.startswith(c)):
+                return True
+    return False
+
+
+def trouver(nom):
+    t = tous()
+    for k, val in t.items():
+        if k.lower() == nom.lower().removesuffix(".kext"):
+            return k, val
+    sys.exit(f"pou-kext : pilote inconnu « {nom} » (voir : pou-kext lister)")
+
+
+def racine():
+    if os.geteuid() != 0:
+        os.execvp("doas", ["doas", sys.executable] + sys.argv)
+
+
+def lister(famille=None):
+    ch = charges()
+    t = tous()
+    par = {}
+    for nom, (p, i) in t.items():
+        par.setdefault(i.get("POUFamily", "?"), []).append((i.get("POUVendor", ""), i.get("POUGeneration", ""), nom, i))
+    for fam in sorted(par):
+        if famille and famille.lower() not in fam.lower():
+            continue
+        print(f"\n{fam}")
+        for fab, gen, nom, i in sorted(par[fam]):
+            actif = "●" if any(m in ch for m in i.get("POUModules", [])) else "○"
+            tiers = "  [tiers]" if t[nom][0].startswith(TIERS) else ""
+            print(f"  {actif} {nom:<26} {fab:<22} {gen}{tiers}")
+
+
+def info(nom):
+    k, (p, i) = trouver(nom)
+    ch = charges()
+    print(f"{k}  ({i.get('CFBundleIdentifier')})\n  {i.get('CFBundleGetInfoString', '')}")
+    print(f"  Famille     : {i.get('POUFamily')}\n  Fabricant   : {i.get('POUVendor')}\n  Génération  : {i.get('POUGeneration')}")
+    print(f"  Emplacement : {p}")
+    for m in i.get("POUModules", []):
+        print(f"  Module      : {m}.ko  {'(chargé)' if m in ch else ''}")
+    for c in i.get("IOKitPersonalities", []):
+        print("  Matériel    : " + ", ".join(f"{a}={b}" for a, b in c.items()))
+
+
+def detecter():
+    m = pci()
+    for nom, (p, i) in sorted(tous().items()):
+        if correspond(i, m):
+            print(f"  {nom:<26} {i.get('POUVendor', ''):<22} {i.get('POUGeneration', '')}")
+
+
+def charger(nom, decharge=False):
+    racine()
+    k, (p, i) = trouver(nom)
+    mods = i.get("POUModules", [])
+    for m in (reversed(mods) if decharge else mods):
+        if decharge:
+            subprocess.run(["kldunload", m], stderr=subprocess.DEVNULL)
+        else:
+            chemin = os.path.realpath(os.path.join(p, "Contents/FreeBSD", m + ".ko"))
+            r = subprocess.run(["kldload", "-n", chemin if os.path.exists(chemin) else m])
+            if r.returncode:
+                sys.exit(f"pou-kext : échec du chargement de {m}")
+    print(f"{k} : {'déchargé' if decharge else 'chargé'}")
+
+
+def demarrage(nom, etat="oui"):
+    racine()
+    k, (p, i) = trouver(nom)
+    liste = "/var/db/pou/kext-demarrage"      # lu par pou-detect à chaque démarrage
+    try:
+        actuel = open(liste).read().split()
+    except OSError:
+        actuel = []
+    mods = i.get("POUModules", [])
+    nouveau = [m for m in actuel if m not in mods] + (mods if etat == "oui" else [])
+    os.makedirs(os.path.dirname(liste), exist_ok=True)
+    with open(liste, "w") as f:
+        f.write("\n".join(nouveau) + "\n")
+    print(f"{k} : {'chargé' if etat == 'oui' else 'non chargé'} au démarrage")
+
+
+def creer(args):
+    nom = args[0]
+    opts = {"--fabricant": "Tiers", "--generation": "-", "--famille": "ThirdPartyFamily"}
+    fichiers = []
+    it = iter(args[1:])
+    for a in it:
+        if a in opts:
+            opts[a] = next(it)
+        else:
+            fichiers.append(a)
+    if not fichiers:
+        sys.exit("pou-kext creer : indiquez au moins un fichier .ko")
+    kext = f"{nom}.kext/Contents"
+    os.makedirs(kext + "/FreeBSD", exist_ok=True)
+    os.makedirs(kext + "/Resources", exist_ok=True)
+    mods = []
+    for f in fichiers:
+        shutil.copy2(f, kext + "/FreeBSD/")
+        mods.append(os.path.basename(f)[:-3])
+    with open(kext + "/Info.plist", "wb") as fh:
+        plistlib.dump({"CFBundleIdentifier": f"org.pouos.driver.tiers.{nom.lower()}", "CFBundleName": nom,
+                       "CFBundlePackageType": "KEXT", "CFBundleShortVersionString": "1.0",
+                       "POUFamily": opts["--famille"], "POUVendor": opts["--fabricant"],
+                       "POUGeneration": opts["--generation"], "POUModules": mods,
+                       "IOKitPersonalities": []}, fh)
+    print(f"{nom}.kext créé ({len(mods)} module(s)). Ajoutez les identifiants matériels dans Contents/Info.plist si besoin.")
+
+
+def empaqueter(chemin):
+    chemin = chemin.rstrip("/")
+    sortie = os.path.basename(chemin) + ".tar.zst"
+    subprocess.run(["tar", "--zstd", "-cf", sortie, "-C", os.path.dirname(os.path.abspath(chemin)),
+                    os.path.basename(chemin)], check=True)
+    print(sortie)
+
+
+def installer(chemin):
+    racine()
+    tmp = None
+    if chemin.endswith((".tar.zst", ".tzst", ".tar.gz", ".tgz")):
+        tmp = tempfile.mkdtemp()
+        subprocess.run(["tar", "-xf", chemin, "-C", tmp], check=True)
+        k = glob.glob(tmp + "/*.kext")
+        if not k:
+            sys.exit("pou-kext : aucun .kext dans l'archive")
+        chemin = k[0]
+    chemin = chemin.rstrip("/")
+    with open(os.path.join(chemin, "Contents/Info.plist"), "rb") as f:
+        i = plistlib.load(f)
+    dest = os.path.join(TIERS, os.path.basename(chemin))
+    if os.path.exists(dest):
+        shutil.rmtree(dest)
+    shutil.copytree(chemin, dest, symlinks=True)
+    for m in i.get("POUModules", []):
+        src = os.path.join(dest, "Contents/FreeBSD", m + ".ko")
+        if os.path.isfile(src) and not os.path.islink(src):
+            shutil.copy2(src, os.path.join(MODULES_TIERS, m + ".ko"))
+            os.remove(src)
+            os.symlink(os.path.join(MODULES_TIERS, m + ".ko"), src)
+    subprocess.run(["kldxref", MODULES_TIERS])
+    if tmp:
+        shutil.rmtree(tmp)
+    print(f"{i.get('CFBundleName')} installé. Chargez-le : pou-kext charger {i.get('CFBundleName')}")
+
+
+def supprimer(nom):
+    racine()
+    k, (p, i) = trouver(nom)
+    if not p.startswith(TIERS):
+        sys.exit("pou-kext : seuls les pilotes tiers (/Library/Extensions) peuvent être supprimés")
+    charger(k, decharge=True)
+    for m in i.get("POUModules", []):
+        f = os.path.join(MODULES_TIERS, m + ".ko")
+        if os.path.exists(f):
+            os.remove(f)
+    shutil.rmtree(p)
+    subprocess.run(["kldxref", MODULES_TIERS])
+    print(f"{k} supprimé")
+
+
+def main():
+    a = sys.argv[1:]
+    if not a or a[0] in ("-h", "--help", "aide"):
+        print(__doc__.split("\n", 2)[2]); return
+    c = a[0]
+    if c == "lister": lister(a[1] if len(a) > 1 else None)
+    elif c == "info" and len(a) > 1: info(a[1])
+    elif c == "detecter": detecter()
+    elif c == "charger" and len(a) > 1: charger(a[1])
+    elif c == "decharger" and len(a) > 1: charger(a[1], decharge=True)
+    elif c == "demarrage" and len(a) > 1: demarrage(a[1], a[2] if len(a) > 2 else "oui")
+    elif c == "creer" and len(a) > 2: creer(a[1:])
+    elif c == "empaqueter" and len(a) > 1: empaqueter(a[1])
+    elif c == "installer" and len(a) > 1: installer(a[1])
+    elif c == "supprimer" and len(a) > 1: supprimer(a[1])
+    elif c == "reconstruire":
+        racine(); subprocess.run(["kldxref", "/boot/kernel", MODULES_TIERS])
+    else:
+        print(__doc__.split("\n", 2)[2]); sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

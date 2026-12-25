@@ -1,0 +1,24 @@
+[Desktop Entry]
+Type=Application
+Name=PixelLab
+GenericName=Editor de imagens e fotos
+GenericName[en]=Image and photo editor
+Comment=Edite imagens em camadas, revele fotos, organize ideias num quadro e crie imagens a partir de texto
+Comment[en]=Layered image editing, photo development, an infinite board and text-to-image creation
+Exec=pixellab %F
+Icon=pixellab
+Terminal=false
+Categories=Graphics;2DGraphics;RasterGraphics;Photography;Viewer;
+Keywords=imagem;foto;editor;camadas;quadro;desenho;ia;vetor;svg;remover fundo;remover texto;image;photo;layers;board;whiteboard;
+MimeType=image/png;image/jpeg;image/webp;image/tiff;image/bmp;image/gif;image/x-icon;image/vnd.microsoft.icon;image/x-tga;image/x-portable-pixmap;image/x-portable-graymap;image/jp2;image/heic;image/heif;image/avif;image/svg+xml;image/vnd.adobe.photoshop;image/x-psd;image/openraster;application/x-krita;image/x-exr;image/vnd.radiance;image/x-dcraw;image/x-adobe-dng;image/x-canon-cr2;image/x-canon-cr3;image/x-nikon-nef;image/x-nikon-nrw;image/x-sony-arw;image/x-olympus-orf;image/x-panasonic-rw2;image/x-fuji-raf;image/x-pentax-pef;image/x-samsung-srw;application/x-pixellab-project;application/x-pixellab-board;
+StartupNotify=true
+StartupWMClass=pixellab
+Actions=assistente;servico;
+
+[Desktop Action assistente]
+Name=Nova janela do PixelLab
+Exec=pixellab
+
+[Desktop Action servico]
+Name=Iniciar serviço para a IA do sistema
+Exec=pixellab --servico

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=pouOS Mise à jour (arrière-plan)
+Exec=/usr/local/bin/pou-boutique --arriere
+NoDisplay=true
+X-KDE-autostart-phase=2

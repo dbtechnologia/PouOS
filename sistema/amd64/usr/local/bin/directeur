@@ -1,0 +1,6 @@
+#!/bin/sh
+# Lançador do Directeur
+DIRECTEUR_HOME="/usr/local/share/directeur"
+PYTHONPATH="$DIRECTEUR_HOME${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH
+exec "${DIRECTEUR_PYTHON:-python3.12}" -m directeur "$@"

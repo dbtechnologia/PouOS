@@ -1,0 +1,12 @@
+{
+ "KPlugin": {
+  "Id": "pouOS-Corail-Ruban",
+  "Name": "Corail Ruban",
+  "Authors": [
+   {
+    "Name": "Projet pouOS"
+   }
+  ],
+  "License": "CC0-1.0"
+ }
+}

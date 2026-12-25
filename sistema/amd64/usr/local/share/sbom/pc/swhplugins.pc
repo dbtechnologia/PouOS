@@ -1,0 +1,13 @@
+pkgversion=0.4.17
+origin=audio/swhplugins
+
+Name: swhplugins
+Description: Steve Harris' huge Collection of LADSPA Plugins
+Version: 0.4.17
+License: GPLv2
+Maintainer: ports@FreeBSD.org
+URL: http://www.plugin.org.uk
+Source: https://codeload.github.com/swh/ladspa/tar.gz/v0.4.17?dummy=/swh-ladspa-v0.4.17_GH0.tar.gz
+Requires: fftw3-float,gettext-runtime
+FreeBSD-Pkgversion: 0.4.17
+FreeBSD-Origin: audio/swhplugins

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Mise à jour de logiciels
+Name[pt_BR]=Atualização de Software
+Name[pt]=Atualização de software
+Name[es]=Actualización de software
+Name[it]=Aggiornamento software
+Name[de]=Softwareaktualisierung
+Name[pl]=Uaktualnienia oprogramowania
+Name[ja]=ソフトウェアアップデート
+Name[en]=Software Update
+Exec=/usr/local/bin/pou-boutique --maj
+Icon=system-software-update
+Categories=System;

@@ -1,0 +1,399 @@
+#!/usr/local/bin/python3.12
+"""pou-couches — état et réglage des couches de compatibilité de pouOS.
+
+  pou-couches etat            JSON : Canivete (FreeBSD / Linux / Windows / macOS) et Eau (graphisme)
+  pou-couches eau <profil>  auto | performance | economie | compat | logiciel (effet à la prochaine session)
+  pou-couches flacon          Flacon : réserve sur le stockage (taille, occupation, compression) + type de mémoire graphique
+  pou-couches memgpu          type de mémoire graphique (intégrée/dédiée/virtuelle) et réserve de RAM (utilisé par le Gouverneur)
+  pou-couches mesures         JSON : mesures EN TEMPS RÉEL de Canivete, Eau et Flacon face au matériel (utilisé par Réglages)
+  pou-couches rapport         texte lisible (diagnostic)
+
+Canivete = routage automatique de chaque programme vers la couche qui sait l'exécuter.
+Eau   = chaîne graphique unique : Vulkan -> OpenGL -> logiciel, avec bascule automatique,
+          pilotes noyau (Intel/AMD/NVIDIA), Mesa, VA-API et profils de rendu.
+Ce sont les couches propres à pouOS : pouOS ne peut pas exécuter de binaire macOS.
+"""
+import glob, json, os, re, shutil, subprocess, sys
+
+# Vulkan logiciel (lavapipe) : le fichier ICD porte le nom de l'architecture (x86_64 sur 64 bits, i686 sur 32 bits).
+_LVP = sorted(glob.glob("/usr/local/share/vulkan/icd.d/lvp_icd.*.json"))
+LVP_ICD = _LVP[0] if _LVP else "/usr/local/share/vulkan/icd.d/lvp_icd.x86_64.json"
+
+PROFILS = {
+    "auto": {},
+    "performance": {"MESA_GLTHREAD": "true"},
+    "economie": {"MESA_GLTHREAD": "false"},
+    "compat": {"LIBGL_DRI3_DISABLE": "1", "MESA_GLTHREAD": "false"},
+    "logiciel": {"LIBGL_ALWAYS_SOFTWARE": "1", "GALLIUM_DRIVER": "llvmpipe", "QT_QUICK_BACKEND": "software",
+                 "KWIN_COMPOSE": "Q", "VK_ICD_FILENAMES": LVP_ICD},
+}
+CONF = os.path.expanduser("~/.config/pou/eau-profil")
+ENVF = os.path.expanduser("~/.config/plasma-workspace/env/pou-eau.sh")
+
+
+def sh(cmd, t=8, env=None):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=t, env=env).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def gpus():
+    res, cur, vend = [], None, ""
+    for l in sh(["pciconf", "-lv"]).splitlines():
+        if not l.startswith(" "):
+            cur = {"id": l.split(":")[0]} if "class=0x03" in l else None
+            vend = ""
+            if cur:
+                m = re.search(r"chip=0x([0-9a-f]{4})([0-9a-f]{4})", l)
+                cur["vid"] = ("0x" + m.group(2)) if m else ""
+                res.append(cur)
+        elif cur is not None:
+            s = l.strip()
+            if s.startswith("vendor"):
+                cur["fab"] = s.split("=", 1)[1].strip().strip("'")
+            elif s.startswith("device"):
+                cur["nom"] = s.split("=", 1)[1].strip().strip("'")
+    return [{"nom": ((g.get("fab", "") + " " + g.get("nom", "")).strip() or "?"), "vid": g.get("vid", "")} for g in res]
+
+
+def pilote_noyau():
+    try:
+        for l in open("/var/db/pou/profil"):
+            if l.startswith("GPU_DRIVER="):
+                return l.split("=", 1)[1].strip().strip("'\"")
+    except OSError:
+        pass
+    k = sh(["kldstat"])
+    for m in ("i915kms", "amdgpu", "radeonkms", "nvidia-modeset", "vmwgfx"):
+        if m in k:
+            return m
+    return ""
+
+
+def profil_actuel():
+    try:
+        p = open(CONF).read().strip()
+        return p if p in PROFILS else "auto"
+    except OSError:
+        return "auto"
+
+
+def eau():
+    gl = {}
+    if os.environ.get("DISPLAY") and shutil.which("glxinfo"):
+        for l in sh(["glxinfo", "-B"]).splitlines():
+            if "OpenGL renderer string" in l:
+                gl["renderer"] = l.split(":", 1)[1].strip()
+            elif "OpenGL core profile version string" in l:
+                gl["version"] = l.split(":", 1)[1].strip()
+    icds = sorted(os.path.basename(f).replace("_icd.x86_64.json", "").replace("_icd.i686.json", "")
+                  for f in glob.glob("/usr/local/share/vulkan/icd.d/*.json"))
+    vk = []
+    if shutil.which("vulkaninfo"):
+        for l in sh(["vulkaninfo", "--summary"], 12).splitlines():
+            m = re.match(r"\s*deviceName\s*=\s*(.+)", l)
+            if m:
+                vk.append(m.group(1).strip())
+    dri = sorted({os.path.basename(f).split("_dri.so")[0] for f in glob.glob("/usr/local/lib/dri/*_dri.so")
+                  if os.path.basename(f).split("_dri.so")[0] in ("iris", "crocus", "i915", "radeonsi", "r600", "r300",
+                                                                  "swrast", "zink", "virtio_gpu", "vmwgfx", "nouveau")})
+    va = sorted(os.path.basename(f).split("_drv_video.so")[0] for f in glob.glob("/usr/local/lib/dri/*_drv_video.so"))
+    drv = pilote_noyau()
+    prof = profil_actuel()
+    logiciel = drv in ("scfb", "vesa", "") or prof == "logiciel" or "llvmpipe" in gl.get("renderer", "").lower()
+    materiel_vk = [d for d in vk if "llvmpipe" not in d.lower() and "lavapipe" not in d.lower()]
+    if logiciel:
+        niveau = "logiciel"
+    elif materiel_vk or (not vk and any(i in ("intel", "radeon", "nvidia") for i in icds)):
+        niveau = "vulkan"
+    else:
+        niveau = "opengl"
+    return {"gpus": gpus(), "memoire": memgpu(), "pilote": drv, "opengl": gl, "vulkan": vk, "icd": icds, "dri": dri, "vaapi": va,
+            "profil": prof, "niveau": niveau}
+
+
+def canivete():
+    montes = sh(["mount"])
+    linux_ok = os.path.exists("/compat/debian/bin/sh") and "linprocfs" in montes
+    wine = shutil.which("wine") or shutil.which("wine64") or ""
+    pref = os.path.expanduser("~/.local/share/pou/wine")
+    try:
+        nb = len([d for d in os.listdir(pref) if os.path.isdir(os.path.join(pref, d))])
+    except OSError:
+        nb = 0
+    return {
+        "freebsd": True,
+        "linux": linux_ok,
+        "linux_prepare": os.path.exists("/compat/debian/bin/sh"),
+        "linux_noyau": "linux64" in sh(["kldstat"]) or os.path.exists("/compat/linux/proc"),
+        "windows": bool(wine), "wine": wine, "prefixes": nb,
+        "macos": False,
+        "formats": ["pkg", "deb", "AppImage", ".run", "exe/msi/bat"],
+    }
+
+
+VIRTUELLES = ("vmware", "virtualbox", "red hat", "virtio", "qemu", "bochs", "hyper-v", "microsoft", "cirrus", "parallels", "innotek")
+APU = ("vega", "renoir", "raven", "picasso", "cezanne", "barcelo", "phoenix", "kaveri", "carrizo", "trinity", "richland",
+       "wrestler", "llano", "stoney", "mullins", "beema", "kabini", "rembrandt", "mendocino", "lucienne", "hawk point",
+       "strix", "sabrina", "bristol", "godavari", "wani", "ontario", "zacate", "sumo", "palm")
+
+
+def classer_gpu(nom, vid, vram, gtt):
+    """Quelle que soit la marque : la mémoire est-elle partagée avec la RAM ?"""
+    n = nom.lower()
+    if any(k in n for k in VIRTUELLES):
+        return "virtuelle"
+    if vid == "0x8086":
+        return "dediee" if re.search(r"\barc\b|\bdg[12]\b|\ba[3-7][0-9]{2}\b|\bb5[0-9]{2}\b", n) else "integree"
+    if vid in ("0x1002", "0x1022"):
+        if any(k in n for k in APU):
+            return "integree"
+        return "integree" if re.search(r"radeon.*graphics\s*$|radeon\(tm\) graphics", n) else "dediee"
+    if vid == "0x10de":
+        return "dediee"
+    if vid in ("0x15ad", "0x80ee", "0x1234", "0x1af4", "0x1414"):
+        return "virtuelle"
+    return "inconnue"
+
+
+def lire_dmesg():
+    try:
+        return open("/var/run/dmesg.boot", errors="replace").read()
+    except OSError:
+        return sh(["dmesg"], 10)
+
+
+def memgpu():
+    """Mémoire graphique et partage avec la RAM, selon le TYPE de carte détecté (pas la marque)."""
+    dm = lire_dmesg()
+    def mo(rx):
+        v = [int(x) for x in re.findall(rx, dm)]
+        return max(v) if v else 0
+    # VRAM : amdgpu/radeon (« 2048M of VRAM memory ready », « VRAM: 2048M »), anciens radeon, NVIDIA (nvidia-smi)
+    vram = mo(r"(\d+)M of VRAM memory ready") or mo(r"VRAM: (\d+)M") or mo(r"Detected VRAM RAM=(\d+)M")
+    if not vram and shutil.which("nvidia-smi"):
+        try:
+            vram = max(int(x) for x in sh(["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"], 8).split())
+        except ValueError:
+            vram = 0
+    gtt = mo(r"(\d+)M of GTT memory ready") or mo(r"usable by graphics device = (\d+)M")
+    # mémoire réservée par le micrologiciel (vidéo des cartes intégrées : UMA AMD, « stolen » Intel)
+    try:
+        fw = max(0, (int(sh(["sysctl", "-n", "hw.realmem"], 3).strip() or 0) - int(sh(["sysctl", "-n", "hw.physmem"], 3).strip() or 0)) // 1048576)
+    except ValueError:
+        fw = 0
+    ram = 0
+    try:
+        ram = int(sh(["sysctl", "-n", "hw.physmem"], 3).strip() or 0) // (1024 * 1024)
+    except ValueError:
+        pass
+    liste, partage = [], False
+    for g in gpus():
+        t = classer_gpu(g["nom"], g["vid"], vram, gtt)
+        liste.append({"nom": g["nom"], "type": t})
+    types = [g["type"] for g in liste]
+    # la carte qui partage le plus de RAM décide de la réserve
+    if "integree" in types:
+        t = "integree"
+    elif "virtuelle" in types:
+        t = "virtuelle"
+    elif "dediee" in types:
+        t = "dediee"
+    else:
+        t = "inconnue"
+    if t == "integree":
+        ref = min(gtt or ram // 2 or 1024, (ram // 2) or 1024)
+        reserve = max(6, min(18, round(100.0 * ref * 0.2 / ram))) if ram else 8
+        partage = True
+    elif t == "virtuelle":
+        reserve, partage = 4, True
+    elif t == "dediee":
+        reserve = 3
+    else:
+        reserve = 8
+    drv = pilote_noyau()
+    if profil_actuel() == "logiciel" or drv in ("scfb", "vesa"):
+        reserve = min(30, reserve + 4)         # rendu logiciel : les images passent par la RAM
+    if t == "integree" and fw >= 256 and ram:
+        # carte intégrée avec mémoire vidéo réservée au démarrage (déjà retirée de la RAM vue par le système) : la part
+        # dynamique à protéger en plus est plus faible
+        reserve = max(5, reserve - 3)
+    return {"type": t, "gpus": liste, "vram_mo": vram, "gtt_mo": gtt, "ram_mo": ram, "reserve_pct": reserve,
+            "partage": partage, "pilote": drv, "reserve_fw_mo": fw}
+
+
+def flacon():
+    """Flacon = réserve d'échange sur le stockage (rc.d/pou_memoire) : ce qui est réservé, utilisé et gagné."""
+    m = memgpu()
+    tot = util = 0
+    pieces = []
+    for l in sh(["swapinfo", "-k"], 4).splitlines()[1:]:
+        c = l.split()
+        if len(c) >= 4 and c[0] != "Total" and c[1].isdigit() and c[2].isdigit():
+            tot += int(c[1]); util += int(c[2]); pieces.append(c[0])
+    ratio = 0.0
+    for z in sh(["zfs", "list", "-H", "-o", "name", "-t", "volume"], 4).split():
+        if z.endswith("/pou-memoire"):
+            try:
+                ratio = float(sh(["zfs", "get", "-H", "-o", "value", "compressratio", z], 4).strip().rstrip("x") or 0)
+            except ValueError:
+                ratio = 0.0
+    ram = m.get("ram_mo", 0)
+    return {"actif": tot > 0, "reserve_mo": tot // 1024, "utilise_mo": util // 1024, "pieces": pieces,
+            "compression": ratio, "ram_mo": ram, "gpu_type": m.get("type"), "gpu_reserve_pct": m.get("reserve_pct"),
+            "partage": m.get("partage"), "persistant": os.path.exists("/etc/diskless") is False}
+
+
+def _num(txt, d=0.0):
+    try:
+        return float(txt)
+    except (TypeError, ValueError):
+        return d
+
+
+def sysctl_n(nom):
+    return sh(["sysctl", "-n", nom], 3).strip()
+
+
+def mesures():
+    """Mesures réelles (aucune valeur inventée) : ce que font Canivete, Eau et le Flacon, comparé au matériel.
+    Les débits de swap sont calculés entre deux appels (état gardé dans /tmp)."""
+    now = __import__("time").time()
+    cpus = max(1, int(_num(sysctl_n("hw.ncpu"), 1)))
+    pagesz = int(_num(sysctl_n("hw.pagesize"), 4096))
+    ram_mo = int(_num(sysctl_n("hw.physmem")) // 1048576)
+    pages = int(_num(sysctl_n("vm.stats.vm.v_page_count"), 1)) or 1
+    libres = int(_num(sysctl_n("vm.stats.vm.v_free_count"))) + int(_num(sysctl_n("vm.stats.vm.v_inactive_count")))
+    # --- processus : CPU et mémoire par couche (procstat donne l'ABI : FreeBSD 64/32 bits, Linux)
+    ps = {}
+    for l in sh(["ps", "-axo", "pid=,pcpu=,rss=,comm="], 5).splitlines():
+        c = l.split(None, 3)
+        if len(c) == 4 and c[0].isdigit():
+            ps[int(c[0])] = (_num(c[1]), int(_num(c[2])), c[3])
+    couches = {k: {"n": 0, "cpu": 0.0, "mem_mo": 0.0} for k in ("natif", "i386", "linux", "windows")}
+    for l in sh(["procstat", "-a"], 6).splitlines()[1:]:
+        c = l.split()
+        if len(c) < 10 or not c[0].isdigit():
+            continue
+        pid = int(c[0]); emul = " ".join(c[8:-1]) if len(c) > 10 else c[8]
+        if pid not in ps:
+            continue
+        cpu, rss, nom = ps[pid]
+        if "Linux" in l:
+            k = "linux"
+        elif nom.lower().startswith(("wine", "wineserver", "wow64")) or nom.lower().endswith(".exe"):
+            k = "windows"
+        elif "ELF32" in l:
+            k = "i386"
+        else:
+            k = "natif"
+        couches[k]["n"] += 1; couches[k]["cpu"] += cpu; couches[k]["mem_mo"] += rss / 1024.0
+    for k in couches:
+        couches[k]["cpu_pct_machine"] = round(couches[k]["cpu"] / cpus, 1)
+        couches[k]["cpu"] = round(couches[k]["cpu"], 1); couches[k]["mem_mo"] = round(couches[k]["mem_mo"], 1)
+    # --- Eau : coût du bureau et décodage matériel
+    bureau = sum(ps[p_][0] for p_ in ps if os.path.basename(ps[p_][2]) in ("kwin_x11", "Xorg", "plasmashell", "kwin_wayland"))
+    gpu_apps = set()
+    for l in sh(["fstat"], 6).splitlines()[1:]:
+        c = l.split()
+        if len(c) >= 4 and re.search(r"dri/|drm", l) and c[1] not in ("Xorg", "kwin_x11", "plasmashell"):
+            gpu_apps.add(c[1])
+    m = eau()
+    # --- Flacon : espace réservé, occupation, débit de swap, compression, RAM libérée
+    f = flacon()
+    sin, sout = _num(sysctl_n("vm.stats.vm.v_swappgsin")), _num(sysctl_n("vm.stats.vm.v_swappgsout"))
+    prev_f = "/tmp/pou-mesures-%d.json" % os.getuid()
+    entrees = sorties = 0.0
+    try:
+        pv = json.load(open(prev_f))
+        dt = now - pv["t"]
+        if 0.2 < dt < 120:
+            entrees = max(0.0, (sin - pv["sin"]) * pagesz / 1024.0 / dt)
+            sorties = max(0.0, (sout - pv["sout"]) * pagesz / 1024.0 / dt)
+    except (OSError, ValueError, KeyError):
+        pass
+    try:
+        json.dump({"t": now, "sin": sin, "sout": sout}, open(prev_f, "w"))
+    except OSError:
+        pass
+    utilise, reserve = f["utilise_mo"], f["reserve_mo"]
+    pression = "normale"
+    dispo = 100.0 * libres / pages
+    if dispo < 5 or (reserve and utilise * 100 // max(reserve, 1) > 60):
+        pression = "critique"
+    elif dispo < 12 or (reserve and utilise * 100 // max(reserve, 1) > 25):
+        pression = "haute"
+    return {
+        "horodatage": now, "cpus": cpus, "ram_mo": ram_mo, "ram_libre_pct": round(dispo, 1),
+        "canivete": couches,
+        "eau": {"niveau": m["niveau"], "profil": m["profil"], "pilote": m["pilote"], "materiel": m["niveau"] in ("vulkan", "opengl"),
+                "bureau_cpu_pct_machine": round(bureau / cpus, 1), "bureau_cpu": round(bureau, 1), "apps_gpu": sorted(gpu_apps),
+                "vaapi": m["vaapi"], "gpu_type": m["memoire"]["type"], "gpu_reserve_pct": m["memoire"]["reserve_pct"],
+                "gpu_reserve_mo": int(ram_mo * m["memoire"]["reserve_pct"] / 100), "gtt_mo": m["memoire"]["gtt_mo"], "vram_mo": m["memoire"]["vram_mo"]},
+        "flacon": {"actif": f["actif"], "reserve_mo": reserve, "utilise_mo": utilise, "libre_mo": max(0, reserve - utilise),
+                   "entrees_ko_s": round(entrees, 1), "sorties_ko_s": round(sorties, 1), "compression": f["compression"],
+                   "pression": pression, "persistant": f["persistant"], "ram_liberee_mo": utilise},
+    }
+
+
+def profil_appliquer(nom):
+    if nom not in PROFILS:
+        print("profil inconnu"); return 2
+    os.makedirs(os.path.dirname(CONF), exist_ok=True)
+    open(CONF, "w").write(nom + "\n")
+    if PROFILS[nom]:
+        os.makedirs(os.path.dirname(ENVF), exist_ok=True)
+        with open(ENVF, "w") as f:
+            f.write("# pouOS Eau — profil « %s » (géré par pou-couches, ne pas modifier)\n" % nom)
+            for k, v in PROFILS[nom].items():
+                f.write("export %s=%s\n" % (k, v))
+    else:
+        try:
+            os.remove(ENVF)
+        except OSError:
+            pass
+    print("ok")
+    return 0
+
+
+def rapport():
+    e = {"canivete": canivete(), "eau": eau()}
+    r, m = e["canivete"], e["eau"]
+    o = ["== Canivete ==",
+         "FreeBSD  : natif",
+         "Linux    : %s" % ("prêt (Debian dans /compat/debian)" if r["linux"] else "à préparer (pou-compat-setup)"),
+         "Windows  : %s" % (("Wine (%d application(s) isolée(s))" % r["prefixes"]) if r["windows"] else "Wine absent"),
+         "macOS    : non exécutable (alternatives proposées)",
+         "", "== Eau ==",
+         "Cartes   : " + (", ".join(g["nom"] for g in m["gpus"]) or "—"),
+         "Pilote   : " + (m["pilote"] or "—"),
+         "Niveau   : " + m["niveau"], "Profil   : " + m["profil"],
+         "OpenGL   : " + (m["opengl"].get("renderer", "—") + " " + m["opengl"].get("version", "")).strip(),
+         "Vulkan   : " + (", ".join(m["vulkan"]) or ", ".join(m["icd"]) or "—"),
+         "Mémoire  : %s, %d%% de la RAM réservés au graphisme" % (m['memoire']['type'], m['memoire']['reserve_pct']),
+         "Mesa DRI : " + (", ".join(m["dri"]) or "—"), "VA-API   : " + (", ".join(m["vaapi"]) or "—")]
+    print("\n".join(o))
+
+
+def main(a):
+    c = a[1] if len(a) > 1 else "etat"
+    if c == "etat":
+        print(json.dumps({"canivete": canivete(), "eau": eau(), "flacon": flacon()}))
+    elif c == "flacon":
+        print(json.dumps(flacon()))
+    elif c == "mesures":
+        print(json.dumps(mesures()))
+    elif c == "eau":
+        return profil_appliquer(a[2] if len(a) > 2 else "auto")
+    elif c == "memgpu":
+        print(json.dumps(memgpu()))
+    elif c == "rapport":
+        rapport()
+    else:
+        print(__doc__); return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -1,0 +1,267 @@
+#!/usr/local/bin/python3.12
+"""pouOS — Utilitaire de disque : opérations sur les disques (root, via doas). Toutes les entrées sont vérifiées.
+
+  pou-disques-aide lister                              JSON : disques, partitions, espace libre, montages
+  pou-disques-aide table DISQUE gpt|mbr                nouvelle table de partitions (efface tout le disque)
+  pou-disques-aide ajouter DISQUE TYPE MIO [NOM]       nouvelle partition (MIO = 0 : tout l'espace libre)
+  pou-disques-aide supprimer PARTITION
+  pou-disques-aide formater PARTITION FORMAT [NOM]     ufs | fat32 | exfat | ntfs | ext4 | efi | swap
+  pou-disques-aide monter PARTITION | demonter PARTITION | renommer PARTITION NOM
+
+Refus : le disque qui porte le système en cours (clé du Live, disque installé) n'est jamais modifié.
+"""
+import json, os, pwd, re, subprocess, sys
+
+DISQUE_RE = re.compile(r"^(ada|da|nvd|nda|mmcsd|vtbd|sdda|xbd)[0-9]+$")
+PART_RE = re.compile(r"^((?:ada|da|nvd|nda|mmcsd|vtbd|sdda|xbd)[0-9]+)(p|s)([0-9]+)$")
+NOM_RE = re.compile(r"^[A-Za-z0-9 _.-]{0,32}$")
+TYPES = {"freebsd-ufs", "freebsd-swap", "freebsd-boot", "efi", "ms-basic-data", "linux-data", "freebsd-zfs"}
+
+
+def sh(*c, ok=False, entree=None):
+    r = subprocess.run(list(c), capture_output=True, text=True, input=entree)
+    if ok and r.returncode != 0:
+        sys.stderr.write((r.stderr or r.stdout).strip() + "\n")
+        sys.exit(1)
+    return r.stdout
+
+
+def disque_systeme():
+    try:
+        return subprocess.run(["/usr/local/libexec/pou-stockage", "racine"], capture_output=True, text=True).stdout.strip()
+    except OSError:
+        return ""
+
+
+def proteger(disque):
+    if disque and disque == disque_systeme():
+        sys.stderr.write("REFUS : disque du système en cours\n")
+        sys.exit(3)
+
+
+def montages():
+    m = {}
+    for l in sh("mount", "-p").splitlines():
+        c = l.split()
+        if len(c) >= 3 and c[0].startswith("/dev/"):
+            m[c[0][5:]] = (c[1], c[2])
+    return m
+
+
+def etiquette_vers_dev():
+    """gpt/xxx, msdosfs/XXX, ufs/xxx… -> partition (pour reconnaître les montages faits par étiquette)"""
+    r = {}
+    for l in sh("glabel", "status", "-s").splitlines():
+        c = l.split()
+        if len(c) >= 3:
+            r[c[0]] = c[2]
+    return r
+
+
+def fstyp(dev):
+    r = subprocess.run(["fstyp", "-l", "-u", "/dev/" + dev], capture_output=True, text=True)
+    if r.returncode != 0:
+        try:                                   # APFS (Mac récents) : fstyp ne le connaît pas ; signature « NXSB »
+            with open("/dev/" + dev, "rb") as f:
+                if f.read(4096)[32:36] == b"NXSB":
+                    return "apfs", ""
+        except OSError:
+            pass
+        return "", ""
+    c = r.stdout.strip().split(None, 1)
+    return (c[0] if c else ""), (c[1] if len(c) > 1 else "")
+
+
+def lister():
+    sysd = disque_systeme()
+    mnt = montages()
+    for etiq, dev in etiquette_vers_dev().items():
+        if etiq in mnt and dev not in mnt:
+            mnt[dev] = mnt[etiq]
+    disques = []
+    for d in sh("sysctl", "-n", "kern.disks").split():
+        if not DISQUE_RE.match(d):
+            continue
+        info = sh("diskinfo", "-v", d)
+        taille = secteur = 0
+        modele = ""
+        for l in info.splitlines():
+            c = l.strip().split("\t#")
+            if len(c) == 2:
+                val, cle = c[0].strip(), c[1].strip()
+                if cle.startswith("mediasize in bytes"):
+                    taille = int(val.split()[0])
+                elif cle.startswith("sectorsize"):
+                    secteur = int(val)
+                elif cle.startswith("Disk descr"):
+                    modele = val
+        try:
+            typ = subprocess.run(["/usr/local/libexec/pou-stockage", d], capture_output=True, text=True).stdout.split()
+        except OSError:
+            typ = []
+        out = sh("gpart", "show", "-p", d)
+        etiq = {}
+        for l in sh("gpart", "show", "-p", "-l", d).splitlines():
+            c = l.split()
+            if len(c) >= 4 and PART_RE.match(c[2]):
+                etiq[c[2]] = c[3] if c[3] != "(null)" else ""
+        schema, parts = "", []
+        for l in out.splitlines():
+            c = l.split()
+            if not c:
+                continue
+            if c[0] == "=>":
+                schema = c[4] if len(c) > 4 else ""
+                continue
+            if len(c) >= 4 and c[2] == "-" and c[3] == "free":
+                parts.append({"libre": True, "debut": int(c[0]), "secteurs": int(c[1]),
+                              "octets": int(c[1]) * (secteur or 512)})
+            elif len(c) >= 4 and PART_RE.match(c[2]):
+                dev = c[2]
+                fs, nom = fstyp(dev)
+                m = mnt.get(dev)
+                parts.append({"libre": False, "dev": dev, "debut": int(c[0]), "secteurs": int(c[1]),
+                              "octets": int(c[1]) * (secteur or 512), "type": c[3], "etiquette": etiq.get(dev, ""),
+                              "fs": fs, "nom": nom, "monte": m[0] if m else "", "fs_monte": m[1] if m else ""})
+        sans_table = {}
+        if not schema:
+            fs, nom = fstyp(d)
+            m = mnt.get(d)
+            sans_table = {"fs": fs, "nom": nom, "monte": m[0] if m else ""}
+        disques.append({"disque": d, "modele": modele, "octets": taille, "secteur": secteur, "schema": schema,
+                        "type": typ[0] if typ else "inconnu", "trim": len(typ) > 1 and typ[1] == "oui",
+                        "systeme": d == sysd, "partitions": parts, "sans_table": sans_table})
+    efi = subprocess.run(["sysctl", "-n", "machdep.bootmethod"], capture_output=True, text=True).stdout.strip()
+    print(json.dumps({"disques": disques, "demarrage": efi or "BIOS",
+                      "outils": {"exfat": os.path.exists("/usr/local/sbin/mkexfatfs"),
+                                 "ntfs": os.path.exists("/usr/local/sbin/mkntfs"),
+                                 "ext4": os.path.exists("/usr/local/sbin/mke2fs")}}, ensure_ascii=False))
+
+
+def part(p):
+    m = PART_RE.match(p or "")
+    if not m:
+        sys.stderr.write("partition invalide\n"); sys.exit(2)
+    return m.group(1), m.group(3)
+
+
+def utilisateur():
+    n = os.environ.get("DOAS_USER") or os.environ.get("SUDO_USER") or ""
+    try:
+        u = pwd.getpwnam(n)
+        return u.pw_uid, u.pw_gid
+    except KeyError:
+        return 0, 0
+
+
+def main(a):
+    if not a:
+        print(__doc__); sys.exit(2)
+    c = a[0]
+    if c == "lister":
+        lister(); return
+    if c == "table" and len(a) == 3 and DISQUE_RE.match(a[1]) and a[2] in ("gpt", "mbr"):
+        proteger(a[1])
+        for l in sh("mount", "-p").splitlines():
+            if l.startswith("/dev/" + a[1]):
+                sh("umount", "-f", l.split()[1])
+        sh("gpart", "destroy", "-F", a[1])
+        sh("gpart", "create", "-s", a[2], a[1], ok=True)
+        return
+    if c == "ajouter" and len(a) >= 4 and DISQUE_RE.match(a[1]) and a[2] in TYPES and a[3].isdigit():
+        proteger(a[1])
+        nom = a[4] if len(a) > 4 else ""
+        if not NOM_RE.match(nom):
+            sys.exit(2)
+        schema = sh("gpart", "show", a[1]).split()[4] if sh("gpart", "show", a[1]) else ""
+        typ = a[2]
+        if schema == "MBR":
+            typ = {"freebsd-ufs": "freebsd", "ms-basic-data": "fat32lba", "efi": "efi", "linux-data": "linux-data",
+                   "freebsd-swap": "freebsd"}.get(typ, "freebsd")
+        cmd = ["gpart", "add", "-t", typ, "-a", "1m" if a[2] != "freebsd-boot" else "4k"]
+        if int(a[3]) > 0:
+            cmd += ["-s", a[3] + "M"]
+        if nom and schema == "GPT":
+            cmd += ["-l", nom]
+        out = sh(*(cmd + [a[1]]), ok=True)
+        dev = out.split()[0] if out.split() else ""
+        if a[2] == "freebsd-boot" and dev:
+            _, idx = part(dev)
+            sh("gpart", "bootcode", "-b", "/boot/pmbr", "-p", "/boot/gptboot", "-i", idx, a[1], ok=True)
+        print(dev)
+        return
+    if c == "supprimer" and len(a) == 2:
+        d, idx = part(a[1]); proteger(d)
+        sh("umount", "-f", "/dev/" + a[1])
+        sh("gpart", "delete", "-i", idx, d, ok=True)
+        return
+    if c == "renommer" and len(a) == 3:
+        d, idx = part(a[1]); proteger(d)
+        if not NOM_RE.match(a[2]):
+            sys.exit(2)
+        sh("gpart", "modify", "-i", idx, "-l", a[2], d, ok=True)
+        return
+    if c == "formater" and len(a) >= 3:
+        d, idx = part(a[1]); proteger(d)
+        fmt, nom = a[2], (a[3] if len(a) > 3 else "")
+        if not NOM_RE.match(nom):
+            sys.exit(2)
+        dev = "/dev/" + a[1]
+        sh("umount", "-f", dev)
+        trim = subprocess.run(["/usr/local/libexec/pou-stockage", d], capture_output=True, text=True).stdout.split()
+        schema = (sh("gpart", "show", d).split() or ["", "", "", "", ""])[4]
+        def typer(t_gpt, t_mbr):
+            sh("gpart", "modify", "-i", idx, "-t", t_gpt if schema == "GPT" else t_mbr, d)
+        if fmt == "ufs":
+            typer("freebsd-ufs", "freebsd")
+            sh(*(["newfs", "-U"] + (["-t"] if len(trim) > 1 and trim[1] == "oui" else []) + (["-L", nom.replace(" ", "_")] if nom else []) + [dev]), ok=True)
+        elif fmt in ("fat32", "efi"):
+            typer("efi" if fmt == "efi" else "ms-basic-data", "efi" if fmt == "efi" else "fat32lba")
+            sh(*(["newfs_msdos", "-F", "32"] + (["-c", "1"] if fmt == "efi" else []) + ["-L", (nom or ("EFISYS" if fmt == "efi" else "SANS_TITRE")).upper()[:11], dev]), ok=True)
+        elif fmt == "exfat":
+            typer("ms-basic-data", "ntfs")
+            sh(*(["mkexfatfs"] + (["-n", nom[:15]] if nom else []) + [dev]), ok=True)
+        elif fmt == "ntfs":
+            typer("ms-basic-data", "ntfs")
+            sh(*(["mkntfs", "-Q", "-F"] + (["-L", nom] if nom else []) + [dev]), ok=True)
+        elif fmt == "ext4":
+            typer("linux-data", "linux-data")
+            sh(*(["mke2fs", "-F", "-t", "ext4"] + (["-L", nom[:16]] if nom else []) + [dev]), ok=True)
+        elif fmt == "swap":
+            typer("freebsd-swap", "freebsd")
+        else:
+            sys.exit(2)
+        return
+    if c in ("monter", "demonter") and len(a) == 2:
+        if not DISQUE_RE.match(a[1]):          # disque entier sans table (clé, carte mémoire) : accepté aussi
+            d, _ = part(a[1])
+        dev = "/dev/" + a[1]
+        if c == "demonter":
+            sh("umount", dev, ok=True); return
+        fs, nom = fstyp(a[1])
+        uid, gid = utilisateur()
+        point = "/media/" + (re.sub(r"[^A-Za-z0-9_.-]", "_", nom) or a[1])
+        os.makedirs(point, exist_ok=True)
+        if fs == "ufs":
+            sh("mount", dev, point, ok=True)
+        elif fs == "msdosfs":
+            sh("mount_msdosfs", "-o", "large", "-u", str(uid), "-g", str(gid), "-m", "755", dev, point, ok=True)
+        elif fs == "exfat":
+            sh("mount.exfat-fuse", "-o", "uid=%d,gid=%d" % (uid, gid), dev, point, ok=True)
+        elif fs == "ntfs":
+            sh("ntfs-3g", "-o", "uid=%d,gid=%d" % (uid, gid), dev, point, ok=True)
+        elif fs == "ext2fs":
+            sh("mount", "-t", "ext2fs", dev, point, ok=True)
+        elif fs == "hfs+":
+            sh("hfsfuse", "-o", "allow_other", dev, point, ok=True)
+        elif fs == "apfs":                     # lecture seule (format fermé d'Apple)
+            sh("fsapfsmount", "-X", "allow_other", dev, point, ok=True)
+        else:
+            sh("mount", dev, point, ok=True)
+        print(point)
+        return
+    sys.stderr.write("commande invalide\n"); sys.exit(2)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

@@ -1,0 +1,835 @@
+{
+ "ordem": [
+  "gouverneur",
+  "canivete",
+  "eau",
+  "flacon",
+  "crossfade"
+ ],
+ "etiquetas": {
+  "quoi": {
+   "fr": "Ce que c'est",
+   "ptbr": "O que é",
+   "pt": "O que é",
+   "es": "Qué es",
+   "it": "Cos'è",
+   "de": "Was es ist",
+   "pl": "Czym jest",
+   "ja": "これは何か",
+   "en": "What it is"
+  },
+  "faz": {
+   "fr": "Ce que ça fait",
+   "ptbr": "O que faz",
+   "pt": "O que faz",
+   "es": "Qué hace",
+   "it": "Cosa fa",
+   "de": "Was es tut",
+   "pl": "Co robi",
+   "ja": "できること",
+   "en": "What it does"
+  },
+  "res": {
+   "fr": "Ce que vous y gagnez",
+   "ptbr": "O que você ganha",
+   "pt": "O que ganha",
+   "es": "Qué gana usted",
+   "it": "Cosa ottieni",
+   "de": "Was Sie davon haben",
+   "pl": "Co zyskujesz",
+   "ja": "得られる効果",
+   "en": "What you get"
+  },
+  "como": {
+   "fr": "Comment l'utiliser",
+   "ptbr": "Como usar",
+   "pt": "Como usar",
+   "es": "Cómo usarlo",
+   "it": "Come usarlo",
+   "de": "So nutzen Sie es",
+   "pl": "Jak używać",
+   "ja": "使い方",
+   "en": "How to use it"
+  },
+  "lim": {
+   "fr": "Limite à connaître",
+   "ptbr": "Limite a conhecer",
+   "pt": "Limite a conhecer",
+   "es": "Límite a conocer",
+   "it": "Limite da conoscere",
+   "de": "Grenze, die Sie kennen sollten",
+   "pl": "Ograniczenie",
+   "ja": "知っておくべき限界",
+   "en": "Limit to know"
+  },
+  "agora": {
+   "fr": "En ce moment sur cet ordinateur",
+   "ptbr": "Agora neste computador",
+   "pt": "Agora neste computador",
+   "es": "Ahora en este equipo",
+   "it": "Ora su questo computer",
+   "de": "Gerade auf diesem Computer",
+   "pl": "Teraz na tym komputerze",
+   "ja": "このコンピュータでの現在の状態",
+   "en": "Right now on this computer"
+  },
+  "ouvrir": {
+   "fr": "Ouvrir dans les Réglages",
+   "ptbr": "Abrir nos Ajustes",
+   "pt": "Abrir nas Definições",
+   "es": "Abrir en Ajustes",
+   "it": "Apri nelle Impostazioni",
+   "de": "In den Einstellungen öffnen",
+   "pl": "Otwórz w Ustawieniach",
+   "ja": "設定で開く",
+   "en": "Open in Settings"
+  }
+ },
+ "recursos": {
+  "gouverneur": {
+   "nome": {
+    "fr": "Gouverneur",
+    "ptbr": "Governador de Sistema",
+    "pt": "Governador de Sistema",
+    "es": "Gobernador del Sistema",
+    "it": "Governatore di Sistema",
+    "de": "Systemgouverneur",
+    "pl": "Gubernator systemu",
+    "ja": "システムガバナー",
+    "en": "System Governor"
+   },
+   "resume": {
+    "fr": "Le chef d'orchestre de la performance : il mesure en continu ce que fait la machine et ajuste priorités, fréquence, caches et mémoire, toutes les 1 à 3 secondes, sans que vous ayez rien à régler.",
+    "ptbr": "O maestro do desempenho: mede o tempo todo o que a máquina está fazendo e ajusta prioridades, frequência, caches e memória a cada 1 a 3 segundos, sem você precisar configurar nada.",
+    "pt": "O maestro do desempenho: mede continuamente o que a máquina está a fazer e ajusta prioridades, frequência, caches e memória a cada 1 a 3 segundos, sem que tenha de configurar nada.",
+    "es": "El director de orquesta del rendimiento: mide sin parar lo que hace el equipo y ajusta prioridades, frecuencia, cachés y memoria cada 1 a 3 segundos, sin que usted configure nada.",
+    "it": "Il direttore d'orchestra delle prestazioni: misura di continuo cosa fa il computer e regola priorità, frequenza, cache e memoria ogni 1-3 secondi, senza che tu debba impostare nulla.",
+    "de": "Der Dirigent der Leistung: Er misst laufend, was der Rechner tut, und passt alle 1 bis 3 Sekunden Prioritäten, Taktfrequenz, Caches und Speicher an – ohne dass Sie etwas einstellen müssen.",
+    "pl": "Dyrygent wydajności: stale mierzy, co robi komputer, i co 1–3 sekundy dostraja priorytety, częstotliwość, pamięci podręczne i pamięć – bez żadnych ustawień z Twojej strony.",
+    "ja": "性能の指揮者:コンピュータの動作を常に測定し、1〜3 秒ごとに優先度、周波数、キャッシュ、メモリを調整します。設定は不要です。",
+    "en": "The conductor of performance: it constantly measures what the machine is doing and tunes priorities, clock speed, caches and memory every 1 to 3 seconds, with nothing for you to set up."
+   },
+   "faz": {
+    "fr": [
+     "Au démarrage : puissance maximale jusqu'à ce que le bureau soit prêt, puis la performance suit l'usage réel.",
+     "Clé USB ou carte SD, Internet, disque chargé : il élargit lecture anticipée, caches et tampons pour ce flux précis, et fait passer devant les programmes concernés.",
+     "Calcul intensif : fréquence maximale. Audio Bluetooth ou USB : latence basse garantie, jamais de fréquence au plus bas.",
+     "Mémoire sous pression : réduit le cache ZFS, suspend l'indexation puis la reprend, met l'arrière-plan en priorité inactive."
+    ],
+    "ptbr": [
+     "Na inicialização: potência máxima até a área de trabalho ficar pronta; depois o desempenho acompanha o uso real.",
+     "Pendrive ou cartão SD, internet, disco ocupado: amplia leitura antecipada, caches e buffers para aquele fluxo e dá prioridade aos programas envolvidos.",
+     "Cálculo pesado: frequência máxima. Áudio Bluetooth ou USB: baixa latência garantida, nunca com a frequência no mínimo.",
+     "Memória sob pressão: reduz o cache do ZFS, suspende a indexação e a retoma depois, e coloca o segundo plano em prioridade ociosa."
+    ],
+    "pt": [
+     "No arranque: potência máxima até a secretária estar pronta; depois o desempenho acompanha a utilização real.",
+     "Pen USB ou cartão SD, Internet, disco ocupado: amplia a leitura antecipada, caches e buffers para esse fluxo e dá prioridade aos programas envolvidos.",
+     "Cálculo intensivo: frequência máxima. Áudio Bluetooth ou USB: latência baixa garantida, nunca com a frequência no mínimo.",
+     "Memória sob pressão: reduz a cache do ZFS, suspende a indexação e retoma-a depois, e coloca o segundo plano em prioridade inativa."
+    ],
+    "es": [
+     "Al arrancar: potencia máxima hasta que el escritorio esté listo; después el rendimiento sigue el uso real.",
+     "USB o tarjeta SD, Internet, disco ocupado: amplía la lectura anticipada, cachés y búferes para ese flujo y da prioridad a los programas implicados.",
+     "Cálculo intensivo: frecuencia máxima. Audio Bluetooth o USB: latencia baja garantizada, nunca con la frecuencia al mínimo.",
+     "Memoria bajo presión: reduce la caché de ZFS, suspende la indexación y la reanuda, y pone el segundo plano en prioridad inactiva."
+    ],
+    "it": [
+     "All'avvio: potenza massima finché la scrivania è pronta; poi le prestazioni seguono l'uso reale.",
+     "Chiavetta USB o scheda SD, Internet, disco carico: amplia lettura anticipata, cache e buffer per quel flusso e dà la precedenza ai programmi coinvolti.",
+     "Calcolo intensivo: frequenza massima. Audio Bluetooth o USB: bassa latenza garantita, mai la frequenza al minimo.",
+     "Memoria sotto pressione: riduce la cache ZFS, sospende l'indicizzazione e la riprende, mette lo sfondo in priorità inattiva."
+    ],
+    "de": [
+     "Beim Start: volle Leistung, bis der Desktop bereit ist; danach folgt die Leistung der tatsächlichen Nutzung.",
+     "USB-Stick oder SD-Karte, Internet, ausgelastete Festplatte: Er vergrößert Vorauslesen, Caches und Puffer für genau diesen Datenstrom und bevorzugt die betroffenen Programme.",
+     "Rechenintensive Aufgaben: maximale Taktfrequenz. Bluetooth- oder USB-Audio: geringe Latenz garantiert, nie die niedrigste Frequenz.",
+     "Speicherdruck: verkleinert den ZFS-Cache, pausiert die Indizierung und setzt sie später fort, stellt Hintergrundaufgaben auf Leerlaufpriorität."
+    ],
+    "pl": [
+     "Przy starcie: maksymalna moc, aż pulpit będzie gotowy; potem wydajność podąża za rzeczywistym użyciem.",
+     "Pendrive lub karta SD, internet, obciążony dysk: powiększa odczyt z wyprzedzeniem, pamięci podręczne i bufory dla tego strumienia oraz daje pierwszeństwo właściwym programom.",
+     "Intensywne obliczenia: maksymalna częstotliwość. Dźwięk Bluetooth lub USB: gwarantowane niskie opóźnienie, nigdy najniższa częstotliwość.",
+     "Niedobór pamięci: zmniejsza pamięć podręczną ZFS, wstrzymuje i wznawia indeksowanie, a zadania w tle przechodzą na priorytet bezczynny."
+    ],
+    "ja": [
+     "起動時:デスクトップの準備ができるまで最大性能で動作し、その後は実際の使い方に合わせます。",
+     "USB メモリや SD カード、インターネット、高負荷のディスク:その流れに合わせて先読み、キャッシュ、バッファを広げ、関係するプログラムを優先します。",
+     "重い計算:最大周波数。Bluetooth/USB オーディオ:低遅延を保証し、周波数を最低にしません。",
+     "メモリ不足時:ZFS キャッシュを縮小し、インデックス作成を一時停止して再開、バックグラウンド処理をアイドル優先度にします。"
+    ],
+    "en": [
+     "At startup: full power until the desktop is ready, then performance follows real usage.",
+     "USB stick or SD card, Internet, busy disk: it widens read-ahead, caches and buffers for that exact flow and puts the programs involved first.",
+     "Heavy computing: top clock speed. Bluetooth or USB audio: low latency guaranteed, never the lowest clock.",
+     "Memory under pressure: it shrinks the ZFS cache, pauses then resumes indexing, and drops background work to idle priority."
+    ]
+   },
+   "res": {
+    "fr": [
+     "Le programme que vous utilisez reste fluide, même quand la machine est occupée.",
+     "Cópias et démarrages plus rapides depuis une clé USB, sans aucun réglage.",
+     "Moins de blocages et de consommation inutile : l'arrière-plan s'efface quand vous travaillez."
+    ],
+    "ptbr": [
+     "O programa que você está usando continua fluido, mesmo com a máquina ocupada.",
+     "Cópias e inicializações mais rápidas a partir de pendrive, sem nenhum ajuste.",
+     "Menos travamentos e menos consumo à toa: o segundo plano se retira enquanto você trabalha."
+    ],
+    "pt": [
+     "O programa que está a usar continua fluido, mesmo com a máquina ocupada.",
+     "Cópias e arranques mais rápidos a partir de pen USB, sem qualquer ajuste.",
+     "Menos bloqueios e menos consumo inútil: o segundo plano recua enquanto trabalha."
+    ],
+    "es": [
+     "El programa que usa sigue fluido, incluso con el equipo ocupado.",
+     "Copias y arranques más rápidos desde USB, sin ningún ajuste.",
+     "Menos bloqueos y menos consumo inútil: el segundo plano se aparta mientras trabaja."
+    ],
+    "it": [
+     "Il programma che usi resta fluido, anche quando il computer è occupato.",
+     "Copie e avvii più rapidi da chiavetta USB, senza alcuna impostazione.",
+     "Meno blocchi e meno consumi inutili: lo sfondo si fa da parte mentre lavori."
+    ],
+    "de": [
+     "Das Programm, das Sie nutzen, bleibt flüssig, auch wenn der Rechner ausgelastet ist.",
+     "Schnelleres Kopieren und Starten von USB-Sticks, ganz ohne Einstellungen.",
+     "Weniger Hänger und weniger unnötiger Verbrauch: Hintergrundarbeit tritt zurück, solange Sie arbeiten."
+    ],
+    "pl": [
+     "Program, z którego korzystasz, działa płynnie nawet przy obciążonym komputerze.",
+     "Szybsze kopiowanie i uruchamianie z pendrive'a bez żadnych ustawień.",
+     "Mniej zawieszeń i zbędnego zużycia: zadania w tle ustępują, gdy pracujesz."
+    ],
+    "ja": [
+     "コンピュータが忙しくても、使っているプログラムは滑らかに動きます。",
+     "USB メモリからのコピーと起動が、設定なしで速くなります。",
+     "固まりや無駄な消費が減り、作業中はバックグラウンド処理が控えめになります。"
+    ],
+    "en": [
+     "The program you are using stays smooth, even when the machine is busy.",
+     "Faster copies and startups from a USB stick, with no settings at all.",
+     "Fewer stalls and less wasted power: background work steps aside while you work."
+    ]
+   },
+   "como": {
+    "fr": "Tout est automatique. Dans Réglages ▸ Performance, choisissez le mode : Auto (recommandé), Max, Éco ou Désactivé. Le panneau affiche en direct l'usage prioritaire et la charge.",
+    "ptbr": "Tudo é automático. Em Ajustes ▸ Desempenho, escolha o modo: Auto (recomendado), Máx, Eco ou Desativado. O painel mostra ao vivo o uso prioritário e a carga.",
+    "pt": "Tudo é automático. Em Definições ▸ Desempenho, escolha o modo: Auto (recomendado), Máx, Eco ou Desativado. O painel mostra em direto a utilização prioritária e a carga.",
+    "es": "Todo es automático. En Ajustes ▸ Rendimiento elija el modo: Auto (recomendado), Máx, Eco o Desactivado. El panel muestra en directo el uso prioritario y la carga.",
+    "it": "Tutto è automatico. In Impostazioni ▸ Prestazioni scegli la modalità: Auto (consigliata), Max, Eco o Disattivato. Il pannello mostra in tempo reale l'uso prioritario e il carico.",
+    "de": "Alles läuft automatisch. Wählen Sie unter Einstellungen ▸ Leistung den Modus: Auto (empfohlen), Max, Eco oder Aus. Das Feld zeigt live die vorrangige Nutzung und die Last.",
+    "pl": "Wszystko dzieje się automatycznie. W Ustawienia ▸ Wydajność wybierz tryb: Auto (zalecany), Maks, Eko lub Wyłączony. Panel pokazuje na żywo priorytetowe użycie i obciążenie.",
+    "ja": "すべて自動です。「設定 ▸ パフォーマンス」でモードを選べます:自動(推奨)、最大、省電力、オフ。パネルで優先中の用途と負荷をリアルタイムに確認できます。",
+    "en": "Everything is automatic. In Settings ▸ Performance pick the mode: Auto (recommended), Max, Eco or Off. The panel shows the priority workload and the load live."
+   },
+   "lim": {
+    "fr": "Il optimise le matériel existant : il ne rend pas une machine plus puissante qu'elle ne l'est, et la fréquence dépend de ce que le processeur autorise.",
+    "ptbr": "Ele otimiza o hardware existente: não deixa a máquina mais potente do que ela é, e a frequência depende do que o processador permite.",
+    "pt": "Otimiza o hardware existente: não torna a máquina mais potente do que é, e a frequência depende do que o processador permite.",
+    "es": "Optimiza el hardware existente: no hace al equipo más potente de lo que es, y la frecuencia depende de lo que permita el procesador.",
+    "it": "Ottimizza l'hardware esistente: non rende il computer più potente di quel che è, e la frequenza dipende da ciò che il processore consente.",
+    "de": "Er optimiert die vorhandene Hardware: Er macht den Rechner nicht leistungsfähiger, als er ist, und die Taktfrequenz hängt vom Prozessor ab.",
+    "pl": "Optymalizuje istniejący sprzęt: nie czyni komputera mocniejszym, niż jest, a częstotliwość zależy od tego, na co pozwala procesor.",
+    "ja": "既存のハードウェアを最適化するもので、性能そのものを上げるわけではありません。周波数はプロセッサが許す範囲に依存します。",
+    "en": "It tunes the hardware you have: it cannot make a machine faster than it is, and clock speed depends on what the processor allows."
+   }
+  },
+  "canivete": {
+   "nome": {
+    "fr": "Canivete",
+    "ptbr": "Canivete",
+    "pt": "Canivete",
+    "es": "Canivete",
+    "it": "Canivete",
+    "de": "Canivete",
+    "pl": "Canivete",
+    "ja": "Canivete",
+    "en": "Canivete"
+   },
+   "resume": {
+    "fr": "Le couteau suisse des programmes : double-cliquez un fichier ou un programme, Canivete reconnaît son type et l'envoie vers la couche qui sait l'exécuter, sans réglage.",
+    "ptbr": "O canivete suíço dos programas: dê dois cliques em um arquivo ou programa e o Canivete reconhece o tipo e o envia à camada que sabe executá-lo, sem configuração.",
+    "pt": "O canivete suíço dos programas: faça duplo clique num ficheiro ou programa e o Canivete reconhece o tipo e envia-o para a camada que o sabe executar, sem configuração.",
+    "es": "La navaja suiza de los programas: haga doble clic en un archivo o programa y Canivete reconoce su tipo y lo envía a la capa que sabe ejecutarlo, sin configuración.",
+    "it": "Il coltellino svizzero dei programmi: fai doppio clic su un file o un programma e Canivete ne riconosce il tipo e lo invia al livello che sa eseguirlo, senza impostazioni.",
+    "de": "Das Schweizer Taschenmesser für Programme: Doppelklicken Sie eine Datei oder ein Programm, Canivete erkennt den Typ und schickt es an die Schicht, die es ausführen kann – ohne Einstellungen.",
+    "pl": "Szwajcarski scyzoryk programów: kliknij dwukrotnie plik lub program, a Canivete rozpozna jego typ i skieruje do warstwy, która potrafi go uruchomić – bez ustawień.",
+    "ja": "プログラムのスイスアーミーナイフ:ファイルやプログラムをダブルクリックすると、Canivete が種類を判別し、実行できる層へ自動で振り分けます。設定は不要です。",
+    "en": "The Swiss Army knife for programs: double-click a file or program and Canivete recognises its type and sends it to the layer that can run it, with no setup."
+   },
+   "faz": {
+    "fr": [
+     "FreeBSD natif (pkg), y compris les programmes 32 bits (i386), qui s'exécutent directement.",
+     "Linux (.deb, AppImage, binaires) : exécutés par le Linuxulator avec un environnement Debian intégré au système.",
+     "Windows (.exe) : exécutés par Wine, chacun dans sa propre bouteille isolée, avec raccourci dans le menu.",
+     "Programmes macOS : ils ne s'exécutent pas ; Canivete vous propose alors une alternative équivalente."
+    ],
+    "ptbr": [
+     "FreeBSD nativo (pkg), inclusive programas de 32 bits (i386), que rodam diretamente.",
+     "Linux (.deb, AppImage, binários): executados pelo Linuxulator com um ambiente Debian integrado ao sistema.",
+     "Windows (.exe): executados pelo Wine, cada um em seu próprio prefixo isolado, com atalho no menu.",
+     "Programas macOS: não são executados; o Canivete então sugere uma alternativa equivalente."
+    ],
+    "pt": [
+     "FreeBSD nativo (pkg), incluindo programas de 32 bits (i386), que correm diretamente.",
+     "Linux (.deb, AppImage, binários): executados pelo Linuxulator com um ambiente Debian integrado no sistema.",
+     "Windows (.exe): executados pelo Wine, cada um no seu próprio prefixo isolado, com atalho no menu.",
+     "Programas macOS: não são executados; o Canivete sugere então uma alternativa equivalente."
+    ],
+    "es": [
+     "FreeBSD nativo (pkg), incluidos los programas de 32 bits (i386), que se ejecutan directamente.",
+     "Linux (.deb, AppImage, binarios): ejecutados por el Linuxulator con un entorno Debian integrado en el sistema.",
+     "Windows (.exe): ejecutados por Wine, cada uno en su propio prefijo aislado, con acceso directo en el menú.",
+     "Programas macOS: no se ejecutan; Canivete le propone entonces una alternativa equivalente."
+    ],
+    "it": [
+     "FreeBSD nativo (pkg), compresi i programmi a 32 bit (i386), che girano direttamente.",
+     "Linux (.deb, AppImage, binari): eseguiti dal Linuxulator con un ambiente Debian integrato nel sistema.",
+     "Windows (.exe): eseguiti da Wine, ciascuno nel proprio prefisso isolato, con collegamento nel menu.",
+     "Programmi macOS: non vengono eseguiti; Canivete propone allora un'alternativa equivalente."
+    ],
+    "de": [
+     "Natives FreeBSD (pkg), auch 32-Bit-Programme (i386), die direkt laufen.",
+     "Linux (.deb, AppImage, Binärdateien): ausgeführt vom Linuxulator mit einer ins System integrierten Debian-Umgebung.",
+     "Windows (.exe): ausgeführt von Wine, jedes in seinem eigenen abgeschotteten Präfix, mit Verknüpfung im Menü.",
+     "macOS-Programme: Sie laufen nicht; Canivete schlägt dann eine gleichwertige Alternative vor."
+    ],
+    "pl": [
+     "Natywny FreeBSD (pkg), także programy 32-bitowe (i386), uruchamiane bezpośrednio.",
+     "Linux (.deb, AppImage, pliki binarne): uruchamiane przez Linuxulator ze zintegrowanym środowiskiem Debian.",
+     "Windows (.exe): uruchamiane przez Wine, każdy w osobnym, izolowanym prefiksie, ze skrótem w menu.",
+     "Programy macOS: nie działają; Canivete proponuje wtedy równoważną alternatywę."
+    ],
+    "ja": [
+     "FreeBSD ネイティブ(pkg)。32 ビット(i386)のプログラムもそのまま実行できます。",
+     "Linux(.deb、AppImage、バイナリ):システムに組み込まれた Debian 環境上で Linuxulator が実行します。",
+     "Windows(.exe):Wine が実行し、アプリごとに独立したプレフィックスを使い、メニューにショートカットを作ります。",
+     "macOS のプログラム:実行はできませんが、Canivete が同等の代替ソフトを提案します。"
+    ],
+    "en": [
+     "Native FreeBSD (pkg), including 32-bit (i386) programs, which run directly.",
+     "Linux (.deb, AppImage, binaries): run by the Linuxulator with a Debian environment built into the system.",
+     "Windows (.exe): run by Wine, each in its own isolated prefix, with a shortcut in the menu.",
+     "macOS programs: they do not run; Canivete then suggests an equivalent alternative."
+    ]
+   },
+   "res": {
+    "fr": [
+     "Un seul geste ouvre ou installe presque tout, sans avoir à choisir un émulateur.",
+     "Chaque application Windows reste isolée : une panne n'affecte ni les autres ni le système.",
+     "Les applications installées apparaissent dans le menu, le Launchpad et la Boutique."
+    ],
+    "ptbr": [
+     "Um único gesto abre ou instala quase tudo, sem precisar escolher um emulador.",
+     "Cada aplicativo Windows fica isolado: uma falha não afeta os outros nem o sistema.",
+     "Os aplicativos instalados aparecem no menu, no Launchpad e na Loja."
+    ],
+    "pt": [
+     "Um único gesto abre ou instala quase tudo, sem ter de escolher um emulador.",
+     "Cada aplicação Windows fica isolada: uma falha não afeta as outras nem o sistema.",
+     "As aplicações instaladas aparecem no menu, no Launchpad e na Loja."
+    ],
+    "es": [
+     "Un solo gesto abre o instala casi todo, sin tener que elegir un emulador.",
+     "Cada aplicación de Windows queda aislada: un fallo no afecta a las demás ni al sistema.",
+     "Las aplicaciones instaladas aparecen en el menú, el Launchpad y la Tienda."
+    ],
+    "it": [
+     "Un solo gesto apre o installa quasi tutto, senza dover scegliere un emulatore.",
+     "Ogni app Windows resta isolata: un guasto non tocca le altre né il sistema.",
+     "Le app installate compaiono nel menu, nel Launchpad e nello Store."
+    ],
+    "de": [
+     "Eine einzige Geste öffnet oder installiert fast alles – ohne Emulator-Auswahl.",
+     "Jede Windows-Anwendung bleibt abgeschottet: Ein Absturz betrifft weder andere Programme noch das System.",
+     "Installierte Anwendungen erscheinen im Menü, im Launchpad und im Store."
+    ],
+    "pl": [
+     "Jeden gest otwiera lub instaluje prawie wszystko – bez wybierania emulatora.",
+     "Każda aplikacja Windows jest izolowana: awaria nie wpływa na inne ani na system.",
+     "Zainstalowane aplikacje pojawiają się w menu, w Launchpadzie i w Sklepie."
+    ],
+    "ja": [
+     "ひと操作でほとんど何でも開いたりインストールしたりでき、エミュレータを選ぶ必要がありません。",
+     "Windows アプリは個別に隔離され、不具合が他のアプリやシステムに及びません。",
+     "インストールしたアプリはメニュー、Launchpad、ストアに表示されます。"
+    ],
+    "en": [
+     "One gesture opens or installs almost anything, with no emulator to pick.",
+     "Every Windows app stays isolated: a crash affects neither the others nor the system.",
+     "Installed apps show up in the menu, the Launchpad and the Store."
+    ]
+   },
+   "como": {
+    "fr": "Double-cliquez un fichier, ou ouvrez Canivete et choisissez-en un : la fenêtre propose la couche détectée et vous laisse en changer. Détails dans Réglages ▸ Canivete, Eau et Flacon.",
+    "ptbr": "Dê dois cliques em um arquivo, ou abra o Canivete e escolha um: a janela sugere a camada detectada e deixa você trocá-la. Detalhes em Ajustes ▸ Canivete, Eau e Flacon.",
+    "pt": "Faça duplo clique num ficheiro, ou abra o Canivete e escolha um: a janela sugere a camada detetada e deixa-o trocá-la. Detalhes em Definições ▸ Canivete, Eau e Flacon.",
+    "es": "Haga doble clic en un archivo, o abra Canivete y elija uno: la ventana propone la capa detectada y le deja cambiarla. Detalles en Ajustes ▸ Canivete, Eau y Flacon.",
+    "it": "Fai doppio clic su un file, oppure apri Canivete e sceglilo: la finestra propone il livello rilevato e ti lascia cambiarlo. Dettagli in Impostazioni ▸ Canivete, Eau e Flacon.",
+    "de": "Doppelklicken Sie eine Datei oder öffnen Sie Canivete und wählen Sie eine: Das Fenster schlägt die erkannte Schicht vor und lässt Sie wechseln. Details unter Einstellungen ▸ Canivete, Eau und Flacon.",
+    "pl": "Kliknij dwukrotnie plik albo otwórz Canivete i wybierz plik: okno proponuje wykrytą warstwę i pozwala ją zmienić. Szczegóły w Ustawienia ▸ Canivete, Eau i Flacon.",
+    "ja": "ファイルをダブルクリックするか、Canivete を開いてファイルを選びます。検出された層が提示され、変更もできます。詳細は「設定 ▸ Canivete・Eau・Flacon」。",
+    "en": "Double-click a file, or open Canivete and pick one: the window proposes the detected layer and lets you change it. Details in Settings ▸ Canivete, Eau and Flacon."
+   },
+   "lim": {
+    "fr": "Ce n'est pas un émulateur de macOS : les programmes macOS ne s'exécutent pas, et la compatibilité Windows et Linux dépend de chaque programme.",
+    "ptbr": "Não é um emulador de macOS: programas macOS não são executados, e a compatibilidade com Windows e Linux depende de cada programa.",
+    "pt": "Não é um emulador de macOS: os programas macOS não são executados, e a compatibilidade com Windows e Linux depende de cada programa.",
+    "es": "No es un emulador de macOS: los programas de macOS no se ejecutan, y la compatibilidad con Windows y Linux depende de cada programa.",
+    "it": "Non è un emulatore di macOS: i programmi macOS non vengono eseguiti, e la compatibilità con Windows e Linux dipende da ogni programma.",
+    "de": "Es ist kein macOS-Emulator: macOS-Programme laufen nicht, und die Windows- und Linux-Kompatibilität hängt vom jeweiligen Programm ab.",
+    "pl": "To nie emulator macOS: programy macOS nie działają, a zgodność z Windows i Linuksem zależy od konkretnego programu.",
+    "ja": "macOS エミュレータではありません。macOS のプログラムは動作せず、Windows と Linux の互換性はプログラムごとに異なります。",
+    "en": "It is not a macOS emulator: macOS programs do not run, and Windows and Linux compatibility depends on each program."
+   }
+  },
+  "eau": {
+   "nome": {
+    "fr": "Eau",
+    "ptbr": "Eau",
+    "pt": "Eau",
+    "es": "Eau",
+    "it": "Eau",
+    "de": "Eau",
+    "pl": "Eau",
+    "ja": "Eau",
+    "en": "Eau"
+   },
+   "resume": {
+    "fr": "La chaîne graphique et vidéo de pouOS : chaque programme dessine par le meilleur chemin disponible (Vulkan, puis OpenGL, puis rendu logiciel), sans réglage.",
+    "ptbr": "A cadeia gráfica e de vídeo do pouOS: cada programa desenha pelo melhor caminho disponível (Vulkan, depois OpenGL, depois renderização por software), sem configuração.",
+    "pt": "A cadeia gráfica e de vídeo do pouOS: cada programa desenha pelo melhor caminho disponível (Vulkan, depois OpenGL, depois renderização por software), sem configuração.",
+    "es": "La cadena gráfica y de vídeo de pouOS: cada programa dibuja por el mejor camino disponible (Vulkan, luego OpenGL, luego renderizado por software), sin configuración.",
+    "it": "La catena grafica e video di pouOS: ogni programma disegna sul miglior percorso disponibile (Vulkan, poi OpenGL, poi rendering software), senza impostazioni.",
+    "de": "Die Grafik- und Videokette von pouOS: Jedes Programm zeichnet auf dem besten verfügbaren Weg (Vulkan, dann OpenGL, dann Software-Rendering) – ohne Einstellungen.",
+    "pl": "Łańcuch grafiki i wideo pouOS: każdy program rysuje najlepszą dostępną drogą (Vulkan, potem OpenGL, potem renderowanie programowe), bez ustawień.",
+    "ja": "pouOS のグラフィックスと動画の仕組み:各プログラムは使える最良の経路(Vulkan、次に OpenGL、最後にソフトウェア描画)で描画します。設定は不要です。",
+    "en": "pouOS's graphics and video chain: every program draws through the best path available (Vulkan, then OpenGL, then software rendering), with no setup."
+   },
+   "faz": {
+    "fr": [
+     "Pilotes noyau Intel, AMD et NVIDIA avec Mesa : accélération matérielle du bureau, des jeux et des applications.",
+     "Bascule automatique Vulkan → OpenGL → logiciel si un niveau échoue ou n'existe pas sur la machine.",
+     "VA-API : décodage vidéo par le matériel (VLC, navigateur), donc moins de processeur et de batterie utilisés.",
+     "Profils de rendu : Auto, Performance, Économie, Compatibilité et Logiciel, avec tampons adaptés à la machine."
+    ],
+    "ptbr": [
+     "Drivers de kernel Intel, AMD e NVIDIA com Mesa: aceleração por hardware da área de trabalho, dos jogos e dos aplicativos.",
+     "Troca automática Vulkan → OpenGL → software se um nível falhar ou não existir na máquina.",
+     "VA-API: decodificação de vídeo pelo hardware (VLC, navegador), usando menos processador e bateria.",
+     "Perfis de renderização: Auto, Desempenho, Economia, Compatibilidade e Software, com buffers adaptados à máquina."
+    ],
+    "pt": [
+     "Controladores de kernel Intel, AMD e NVIDIA com Mesa: aceleração por hardware da secretária, dos jogos e das aplicações.",
+     "Troca automática Vulkan → OpenGL → software se um nível falhar ou não existir na máquina.",
+     "VA-API: descodificação de vídeo pelo hardware (VLC, navegador), usando menos processador e bateria.",
+     "Perfis de renderização: Auto, Desempenho, Economia, Compatibilidade e Software, com buffers adaptados à máquina."
+    ],
+    "es": [
+     "Controladores de kernel Intel, AMD y NVIDIA con Mesa: aceleración por hardware del escritorio, los juegos y las aplicaciones.",
+     "Cambio automático Vulkan → OpenGL → software si un nivel falla o no existe en el equipo.",
+     "VA-API: decodificación de vídeo por hardware (VLC, navegador), con menos procesador y batería.",
+     "Perfiles de renderizado: Auto, Rendimiento, Ahorro, Compatibilidad y Software, con búferes adaptados al equipo."
+    ],
+    "it": [
+     "Driver del kernel Intel, AMD e NVIDIA con Mesa: accelerazione hardware di scrivania, giochi e applicazioni.",
+     "Passaggio automatico Vulkan → OpenGL → software se un livello fallisce o non esiste sul computer.",
+     "VA-API: decodifica video via hardware (VLC, browser), usando meno processore e batteria.",
+     "Profili di rendering: Auto, Prestazioni, Risparmio, Compatibilità e Software, con buffer adatti al computer."
+    ],
+    "de": [
+     "Kernel-Treiber für Intel, AMD und NVIDIA mit Mesa: Hardwarebeschleunigung für Desktop, Spiele und Anwendungen.",
+     "Automatischer Wechsel Vulkan → OpenGL → Software, wenn eine Stufe ausfällt oder auf dem Rechner fehlt.",
+     "VA-API: Videodekodierung durch die Hardware (VLC, Browser), das spart Prozessor und Akku.",
+     "Render-Profile: Auto, Leistung, Sparen, Kompatibilität und Software, mit an den Rechner angepassten Puffern."
+    ],
+    "pl": [
+     "Sterowniki jądra Intel, AMD i NVIDIA z Mesa: sprzętowe przyspieszenie pulpitu, gier i aplikacji.",
+     "Automatyczne przełączanie Vulkan → OpenGL → programowo, gdy któryś poziom zawiedzie lub nie istnieje na komputerze.",
+     "VA-API: sprzętowe dekodowanie wideo (VLC, przeglądarka), czyli mniej procesora i baterii.",
+     "Profile renderowania: Auto, Wydajność, Oszczędzanie, Zgodność i Programowy, z buforami dopasowanymi do komputera."
+    ],
+    "ja": [
+     "Intel・AMD・NVIDIA のカーネルドライバと Mesa により、デスクトップ、ゲーム、アプリをハードウェアで高速化します。",
+     "Vulkan → OpenGL → ソフトウェアの順に、ある段階が失敗または未対応なら自動で切り替えます。",
+     "VA-API:動画をハードウェアでデコード(VLC、ブラウザ)し、CPU とバッテリーの消費を抑えます。",
+     "描画プロファイル:自動、パフォーマンス、省電力、互換性、ソフトウェア。バッファはマシンに合わせて調整されます。"
+    ],
+    "en": [
+     "Intel, AMD and NVIDIA kernel drivers with Mesa: hardware acceleration for the desktop, games and apps.",
+     "Automatic fallback Vulkan → OpenGL → software if a level fails or does not exist on the machine.",
+     "VA-API: hardware video decoding (VLC, browser), so less processor and battery use.",
+     "Rendering profiles: Auto, Performance, Economy, Compatibility and Software, with buffers sized for the machine."
+    ]
+   },
+   "res": {
+    "fr": [
+     "Bureau et vidéos fluides, même sur du matériel modeste.",
+     "Plus d'autonomie sur portable pendant la lecture vidéo.",
+     "Un affichage qui fonctionne toujours : le rendu logiciel sert de filet de sécurité."
+    ],
+    "ptbr": [
+     "Área de trabalho e vídeos fluidos, mesmo em hardware modesto.",
+     "Mais autonomia no notebook durante a reprodução de vídeo.",
+     "Uma tela que sempre funciona: a renderização por software serve de rede de segurança."
+    ],
+    "pt": [
+     "Secretária e vídeos fluidos, mesmo em hardware modesto.",
+     "Mais autonomia no portátil durante a reprodução de vídeo.",
+     "Um ecrã que funciona sempre: a renderização por software serve de rede de segurança."
+    ],
+    "es": [
+     "Escritorio y vídeos fluidos, incluso en hardware modesto.",
+     "Más autonomía en portátiles durante la reproducción de vídeo.",
+     "Una pantalla que siempre funciona: el renderizado por software sirve de red de seguridad."
+    ],
+    "it": [
+     "Scrivania e video fluidi, anche su hardware modesto.",
+     "Più autonomia sui portatili durante la riproduzione video.",
+     "Uno schermo che funziona sempre: il rendering software fa da rete di sicurezza."
+    ],
+    "de": [
+     "Flüssiger Desktop und flüssige Videos, selbst auf bescheidener Hardware.",
+     "Längere Akkulaufzeit auf Notebooks bei der Videowiedergabe.",
+     "Eine Anzeige, die immer funktioniert: Software-Rendering dient als Sicherheitsnetz."
+    ],
+    "pl": [
+     "Płynny pulpit i wideo nawet na skromnym sprzęcie.",
+     "Dłuższy czas pracy laptopa podczas odtwarzania wideo.",
+     "Obraz, który zawsze działa: renderowanie programowe jest siatką bezpieczeństwa."
+    ],
+    "ja": [
+     "控えめなハードウェアでも、デスクトップと動画が滑らかに動きます。",
+     "ノート PC では動画再生中のバッテリー持ちが良くなります。",
+     "表示は常に動作します。ソフトウェア描画が安全網になります。"
+    ],
+    "en": [
+     "A smooth desktop and smooth video, even on modest hardware.",
+     "Longer battery life on laptops while playing video.",
+     "A display that always works: software rendering is the safety net."
+    ]
+   },
+   "como": {
+    "fr": "Réglages ▸ Canivete, Eau et Flacon ▸ Eau : choisissez un profil de rendu ; il s'applique à l'ouverture de session suivante. « Auto » convient à presque tout le monde.",
+    "ptbr": "Ajustes ▸ Canivete, Eau e Flacon ▸ Eau: escolha um perfil de renderização; ele vale a partir do próximo login. “Auto” serve para quase todo mundo.",
+    "pt": "Definições ▸ Canivete, Eau e Flacon ▸ Eau: escolha um perfil de renderização; aplica-se na próxima sessão. “Auto” serve para quase todos.",
+    "es": "Ajustes ▸ Canivete, Eau y Flacon ▸ Eau: elija un perfil de renderizado; se aplica al iniciar la siguiente sesión. «Auto» sirve para casi todos.",
+    "it": "Impostazioni ▸ Canivete, Eau e Flacon ▸ Eau: scegli un profilo di rendering; si applica alla prossima sessione. «Auto» va bene per quasi tutti.",
+    "de": "Einstellungen ▸ Canivete, Eau und Flacon ▸ Eau: Wählen Sie ein Render-Profil; es gilt ab der nächsten Anmeldung. „Auto“ passt für fast alle.",
+    "pl": "Ustawienia ▸ Canivete, Eau i Flacon ▸ Eau: wybierz profil renderowania; zadziała od następnego logowania. „Auto” pasuje prawie każdemu.",
+    "ja": "「設定 ▸ Canivete・Eau・Flacon ▸ Eau」で描画プロファイルを選びます。次回のログインから有効です。ほとんどの場合「自動」で十分です。",
+    "en": "Settings ▸ Canivete, Eau and Flacon ▸ Eau: pick a rendering profile; it applies at the next login. “Auto” suits almost everyone."
+   },
+   "lim": {
+    "fr": "Les profils changent la façon de dessiner, pas la puissance du matériel : une très ancienne puce graphique reste limitée.",
+    "ptbr": "Os perfis mudam o jeito de desenhar, não a potência do hardware: um chip gráfico muito antigo continua limitado.",
+    "pt": "Os perfis mudam a forma de desenhar, não a potência do hardware: um chip gráfico muito antigo continua limitado.",
+    "es": "Los perfiles cambian la forma de dibujar, no la potencia del hardware: un chip gráfico muy antiguo sigue siendo limitado.",
+    "it": "I profili cambiano il modo di disegnare, non la potenza dell'hardware: un chip grafico molto vecchio resta limitato.",
+    "de": "Die Profile ändern die Art des Zeichnens, nicht die Leistung der Hardware: Ein sehr alter Grafikchip bleibt begrenzt.",
+    "pl": "Profile zmieniają sposób rysowania, nie moc sprzętu: bardzo stary układ graficzny pozostaje ograniczony.",
+    "ja": "プロファイルは描画方法を変えるだけで、ハードウェアの性能は変わりません。非常に古い GPU には限界があります。",
+    "en": "Profiles change how things are drawn, not how powerful the hardware is: a very old graphics chip stays limited."
+   }
+  },
+  "flacon": {
+   "nome": {
+    "fr": "Flacon",
+    "ptbr": "Flacon",
+    "pt": "Flacon",
+    "es": "Flacon",
+    "it": "Flacon",
+    "de": "Flacon",
+    "pl": "Flacon",
+    "ja": "Flacon",
+    "en": "Flacon"
+   },
+   "resume": {
+    "fr": "La réserve de pouOS : environ 20 % de l'espace libre mis de côté pour soulager le processeur, le graphisme et la mémoire quand la machine est chargée.",
+    "ptbr": "A reserva do pouOS: cerca de 20 % do espaço livre separado para aliviar processador, gráficos e memória quando a máquina está sobrecarregada.",
+    "pt": "A reserva do pouOS: cerca de 20 % do espaço livre separado para aliviar processador, gráficos e memória quando a máquina está sobrecarregada.",
+    "es": "La reserva de pouOS: cerca del 20 % del espacio libre apartado para aliviar procesador, gráficos y memoria cuando el equipo está cargado.",
+    "it": "La riserva di pouOS: circa il 20 % dello spazio libero messo da parte per alleggerire processore, grafica e memoria quando il computer è carico.",
+    "de": "Die Reserve von pouOS: rund 20 % des freien Speicherplatzes, die beiseitegelegt werden, um Prozessor, Grafik und Arbeitsspeicher bei hoher Last zu entlasten.",
+    "pl": "Rezerwa pouOS: około 20 % wolnego miejsca odłożone, by odciążyć procesor, grafikę i pamięć przy dużym obciążeniu.",
+    "ja": "pouOS の予備領域:空き容量の約 20 % を確保し、負荷が高いときにプロセッサ、グラフィックス、メモリを助けます。",
+    "en": "pouOS's reserve: about 20 % of the free space set aside to relieve the processor, graphics and memory when the machine is under load."
+   },
+   "faz": {
+    "fr": [
+     "Réserve d'échange sur disque : quand la RAM est pleine, rien ne se bloque et les programmes continuent.",
+     "Sur ZFS, le flacon est compressé (lz4) : il contient plus de données pour moins d'écriture sur le support.",
+     "Dimensionné d'après l'espace libre et, avec l'Eau, d'après le type de graphisme (intégré ou dédié).",
+     "Le Gouverneur le mesure en direct : occupation, pression de mémoire évitée et temps gagné s'affichent dans les Réglages."
+    ],
+    "ptbr": [
+     "Reserva de troca em disco: quando a RAM enche, nada trava e os programas continuam.",
+     "No ZFS, o flacon é comprimido (lz4): cabe mais dado com menos escrita no dispositivo.",
+     "Dimensionado conforme o espaço livre e, junto com o Eau, conforme o tipo de gráficos (integrado ou dedicado).",
+     "O Governador mede ao vivo: ocupação, pressão de memória evitada e tempo ganho aparecem nos Ajustes."
+    ],
+    "pt": [
+     "Reserva de troca em disco: quando a RAM enche, nada bloqueia e os programas continuam.",
+     "No ZFS, o flacon é comprimido (lz4): cabem mais dados com menos escrita no suporte.",
+     "Dimensionado conforme o espaço livre e, com o Eau, conforme o tipo de gráficos (integrado ou dedicado).",
+     "O Governador mede em direto: ocupação, pressão de memória evitada e tempo ganho aparecem nas Definições."
+    ],
+    "es": [
+     "Reserva de intercambio en disco: cuando la RAM se llena, nada se bloquea y los programas continúan.",
+     "En ZFS, el flacon se comprime (lz4): caben más datos con menos escritura en el soporte.",
+     "Dimensionado según el espacio libre y, con Eau, según el tipo de gráficos (integrado o dedicado).",
+     "El Gobernador lo mide en directo: ocupación, presión de memoria evitada y tiempo ganado aparecen en Ajustes."
+    ],
+    "it": [
+     "Riserva di swap su disco: quando la RAM è piena nulla si blocca e i programmi continuano.",
+     "Su ZFS il flacon è compresso (lz4): contiene più dati con meno scrittura sul supporto.",
+     "Dimensionato in base allo spazio libero e, con Eau, al tipo di grafica (integrata o dedicata).",
+     "Il Governatore lo misura in tempo reale: occupazione, pressione di memoria evitata e tempo guadagnato compaiono nelle Impostazioni."
+    ],
+    "de": [
+     "Auslagerungsreserve auf der Festplatte: Wenn der Arbeitsspeicher voll ist, hängt nichts und die Programme laufen weiter.",
+     "Unter ZFS ist das Flacon komprimiert (lz4): Es fasst mehr Daten bei weniger Schreibvorgängen auf dem Datenträger.",
+     "Dimensioniert nach freiem Speicherplatz und – zusammen mit Eau – nach der Grafikart (integriert oder dediziert).",
+     "Der Gouverneur misst es live: Belegung, vermiedener Speicherdruck und gewonnene Zeit erscheinen in den Einstellungen."
+    ],
+    "pl": [
+     "Rezerwa wymiany na dysku: gdy RAM jest pełna, nic się nie blokuje, a programy działają dalej.",
+     "W ZFS flacon jest kompresowany (lz4): mieści więcej danych przy mniejszej liczbie zapisów na nośniku.",
+     "Rozmiar dobierany według wolnego miejsca oraz – wraz z Eau – typu grafiki (zintegrowana lub dedykowana).",
+     "Gubernator mierzy to na żywo: zajętość, uniknięty niedobór pamięci i zaoszczędzony czas widać w Ustawieniach."
+    ],
+    "ja": [
+     "ディスク上のスワップ予備:RAM がいっぱいでも固まらず、プログラムは動き続けます。",
+     "ZFS では Flacon が圧縮(lz4)され、書き込みを減らしながらより多くのデータを保持できます。",
+     "空き容量に応じ、Eau と連携してグラフィックスの種類(内蔵または専用)に合わせて大きさが決まります。",
+     "ガバナーがリアルタイムに測定し、使用量、回避したメモリ逼迫、短縮できた時間が設定に表示されます。"
+    ],
+    "en": [
+     "Swap reserve on disk: when RAM is full nothing freezes and programs keep going.",
+     "On ZFS the flacon is compressed (lz4): it holds more data for fewer writes to the drive.",
+     "Sized from free space and, with Eau, from the graphics type (integrated or dedicated).",
+     "The Governor measures it live: occupancy, memory pressure avoided and time saved appear in Settings."
+    ]
+   },
+   "res": {
+    "fr": [
+     "Les applications continuent au lieu de se fermer quand la mémoire manque.",
+     "Moins de ralentissements et d'écritures inutiles grâce à la compression.",
+     "Un ordinateur avec peu de RAM reste utilisable au quotidien."
+    ],
+    "ptbr": [
+     "Os aplicativos continuam em vez de fechar quando falta memória.",
+     "Menos lentidão e menos escritas desnecessárias graças à compressão.",
+     "Um computador com pouca RAM continua utilizável no dia a dia."
+    ],
+    "pt": [
+     "As aplicações continuam em vez de fechar quando falta memória.",
+     "Menos lentidão e menos escritas desnecessárias graças à compressão.",
+     "Um computador com pouca RAM continua utilizável no dia a dia."
+    ],
+    "es": [
+     "Las aplicaciones continúan en lugar de cerrarse cuando falta memoria.",
+     "Menos lentitud y menos escrituras innecesarias gracias a la compresión.",
+     "Un equipo con poca RAM sigue siendo utilizable a diario."
+    ],
+    "it": [
+     "Le app continuano invece di chiudersi quando manca memoria.",
+     "Meno rallentamenti e meno scritture inutili grazie alla compressione.",
+     "Un computer con poca RAM resta usabile ogni giorno."
+    ],
+    "de": [
+     "Anwendungen laufen weiter, statt sich bei Speichermangel zu beenden.",
+     "Weniger Verlangsamung und unnötige Schreibvorgänge dank Kompression.",
+     "Ein Rechner mit wenig Arbeitsspeicher bleibt im Alltag brauchbar."
+    ],
+    "pl": [
+     "Aplikacje działają dalej zamiast zamykać się, gdy brakuje pamięci.",
+     "Mniej spowolnień i zbędnych zapisów dzięki kompresji.",
+     "Komputer z małą ilością RAM pozostaje użyteczny na co dzień."
+    ],
+    "ja": [
+     "メモリが足りなくても、アプリは終了せずに動き続けます。",
+     "圧縮のおかげで、遅延と無駄な書き込みが減ります。",
+     "RAM が少ないコンピュータでも、日常的に使い続けられます。"
+    ],
+    "en": [
+     "Apps keep running instead of closing when memory runs short.",
+     "Less slowdown and fewer needless writes thanks to compression.",
+     "A computer with little RAM stays usable day to day."
+    ]
+   },
+   "como": {
+    "fr": "Rien à faire : sur le Live, le Flacon démarre dès que le stockage persistant existe ; sur un système installé, il est actif automatiquement. Suivez-le dans Réglages ▸ Canivete, Eau et Flacon.",
+    "ptbr": "Nada a fazer: no Live, o Flacon começa assim que o armazenamento persistente existe; no sistema instalado, ele é ativado sozinho. Acompanhe em Ajustes ▸ Canivete, Eau e Flacon.",
+    "pt": "Nada a fazer: no Live, o Flacon começa assim que o armazenamento persistente existe; no sistema instalado, fica ativo sozinho. Acompanhe em Definições ▸ Canivete, Eau e Flacon.",
+    "es": "Nada que hacer: en el Live, el Flacon arranca en cuanto existe el almacenamiento persistente; en un sistema instalado se activa solo. Sígalo en Ajustes ▸ Canivete, Eau y Flacon.",
+    "it": "Niente da fare: nel Live il Flacon parte appena esiste l'archivio persistente; sul sistema installato è attivo da solo. Segui tutto in Impostazioni ▸ Canivete, Eau e Flacon.",
+    "de": "Nichts zu tun: Im Live-System startet das Flacon, sobald der persistente Speicher existiert; im installierten System ist es automatisch aktiv. Verfolgen Sie es unter Einstellungen ▸ Canivete, Eau und Flacon.",
+    "pl": "Nic nie trzeba robić: w trybie Live Flacon startuje, gdy powstanie trwała pamięć; w zainstalowanym systemie działa automatycznie. Śledź go w Ustawienia ▸ Canivete, Eau i Flacon.",
+    "ja": "操作は不要です。Live では永続ストレージができ次第 Flacon が始まり、インストール後は自動で有効になります。状況は「設定 ▸ Canivete・Eau・Flacon」で確認できます。",
+    "en": "Nothing to do: on the Live system the Flacon starts as soon as persistent storage exists; on an installed system it is on automatically. Follow it in Settings ▸ Canivete, Eau and Flacon."
+   },
+   "lim": {
+    "fr": "Ce n'est ni de la RAM ni de la mémoire vidéo en plus : un disque reste plus lent que la RAM, le flacon évite surtout les blocages.",
+    "ptbr": "Não é RAM nem memória de vídeo extra: um disco continua mais lento que a RAM, e o flacon evita principalmente travamentos.",
+    "pt": "Não é RAM nem memória de vídeo extra: um disco continua mais lento do que a RAM, e o flacon evita sobretudo bloqueios.",
+    "es": "No es RAM ni memoria de vídeo adicional: un disco sigue siendo más lento que la RAM, y el flacon evita sobre todo bloqueos.",
+    "it": "Non è RAM né memoria video in più: un disco resta più lento della RAM, il flacon evita soprattutto i blocchi.",
+    "de": "Es ist weder zusätzlicher Arbeitsspeicher noch Videospeicher: Eine Festplatte bleibt langsamer als RAM, das Flacon verhindert vor allem Hänger.",
+    "pl": "To nie dodatkowa pamięć RAM ani wideo: dysk jest wolniejszy od RAM, a flacon głównie zapobiega zawieszeniom.",
+    "ja": "RAM やビデオメモリが増えるわけではありません。ディスクは RAM より遅く、Flacon は主に固まりを防ぎます。",
+    "en": "It is neither extra RAM nor video memory: a disk is still slower than RAM, the flacon mostly prevents freezes."
+   }
+  },
+  "crossfade": {
+   "nome": {
+    "fr": "Crossfade",
+    "ptbr": "Crossfade",
+    "pt": "Crossfade",
+    "es": "Crossfade",
+    "it": "Crossfade",
+    "de": "Crossfade",
+    "pl": "Crossfade",
+    "ja": "Crossfade",
+    "en": "Crossfade"
+   },
+   "resume": {
+    "fr": "L'emboîtement des systèmes : comme une épissure de bande magnétique coupée en biais, pouOS assemble sans rupture les héritages des systèmes BSD et NeXT.",
+    "ptbr": "O encaixe dos sistemas: como uma emenda de fita magnética cortada em diagonal, o pouOS junta sem ruptura as heranças dos sistemas BSD e NeXT.",
+    "pt": "O encaixe dos sistemas: como uma emenda de fita magnética cortada na diagonal, o pouOS junta sem rutura as heranças dos sistemas BSD e NeXT.",
+    "es": "El encaje de los sistemas: como un empalme de cinta magnética cortada en diagonal, pouOS une sin ruptura las herencias de los sistemas BSD y NeXT.",
+    "it": "L'incastro dei sistemi: come una giunta di nastro magnetico tagliato in diagonale, pouOS unisce senza strappi le eredità dei sistemi BSD e NeXT.",
+    "de": "Das Ineinandergreifen der Systeme: Wie ein schräg geschnittener Tonband-Schnitt fügt pouOS die Erbschaften der BSD- und NeXT-Systeme nahtlos zusammen.",
+    "pl": "Zazębianie systemów: jak skośnie cięte łączenie taśmy magnetycznej, pouOS łączy bez szwu dziedzictwo systemów BSD i NeXT.",
+    "ja": "システムの継ぎ目:斜めに切った磁気テープのつなぎ目のように、pouOS は BSD と NeXT 系の遺産を途切れなくつなぎます。",
+    "en": "The interlocking of systems: like a magnetic-tape splice cut at an angle, pouOS joins the heritage of the BSD and NeXT systems without a seam."
+   },
+   "faz": {
+    "fr": [
+     "Réunit sur une page ce que pouOS reprend de FreeBSD, 4.4BSD, OpenBSD, NetBSD, NeXTSTEP, Rhapsody et Darwin.",
+     "Indique pour chacun ce qu'il apporte exactement et ce qui n'est pas inclus, avec un statut : intégré, partiel, inspiration ou non intégré.",
+     "Relie ces héritages à Canivete, Eau, Flacon et Gouverneur, les quatre mécanismes qui les font fonctionner ensemble.",
+     "Met en pratique les idées reprises : applications .app, pilotes .kext, préférences plist, dossiers /Applications et ~/Library."
+    ],
+    "ptbr": [
+     "Reúne em uma página o que o pouOS herda de FreeBSD, 4.4BSD, OpenBSD, NetBSD, NeXTSTEP, Rhapsody e Darwin.",
+     "Indica para cada um exatamente o que traz e o que não está incluído, com um status: integrado, parcial, inspiração ou não integrado.",
+     "Liga essas heranças ao Canivete, Eau, Flacon e Governador, os quatro mecanismos que as fazem funcionar juntas.",
+     "Coloca em prática as ideias herdadas: aplicativos .app, drivers .kext, preferências plist, pastas /Applications e ~/Library."
+    ],
+    "pt": [
+     "Reúne numa página o que o pouOS herda de FreeBSD, 4.4BSD, OpenBSD, NetBSD, NeXTSTEP, Rhapsody e Darwin.",
+     "Indica para cada um exatamente o que traz e o que não está incluído, com um estado: integrado, parcial, inspiração ou não integrado.",
+     "Liga essas heranças ao Canivete, Eau, Flacon e Governador, os quatro mecanismos que as fazem funcionar em conjunto.",
+     "Coloca em prática as ideias herdadas: aplicações .app, controladores .kext, preferências plist, pastas /Applications e ~/Library."
+    ],
+    "es": [
+     "Reúne en una página lo que pouOS toma de FreeBSD, 4.4BSD, OpenBSD, NetBSD, NeXTSTEP, Rhapsody y Darwin.",
+     "Indica de cada uno qué aporta exactamente y qué no se incluye, con un estado: integrado, parcial, inspiración o no integrado.",
+     "Conecta esas herencias con Canivete, Eau, Flacon y Gobernador, los cuatro mecanismos que las hacen funcionar juntas.",
+     "Pone en práctica las ideas tomadas: aplicaciones .app, controladores .kext, preferencias plist, carpetas /Applications y ~/Library."
+    ],
+    "it": [
+     "Riunisce in una pagina ciò che pouOS riprende da FreeBSD, 4.4BSD, OpenBSD, NetBSD, NeXTSTEP, Rhapsody e Darwin.",
+     "Indica per ciascuno cosa porta esattamente e cosa non è incluso, con uno stato: integrato, parziale, ispirazione o non integrato.",
+     "Collega queste eredità a Canivete, Eau, Flacon e Governatore, i quattro meccanismi che le fanno funzionare insieme.",
+     "Mette in pratica le idee riprese: app .app, driver .kext, preferenze plist, cartelle /Applications e ~/Library."
+    ],
+    "de": [
+     "Fasst auf einer Seite zusammen, was pouOS von FreeBSD, 4.4BSD, OpenBSD, NetBSD, NeXTSTEP, Rhapsody und Darwin übernimmt.",
+     "Zeigt für jedes System genau, was es beiträgt und was nicht enthalten ist, mit Status: integriert, teilweise, Inspiration oder nicht integriert.",
+     "Verknüpft diese Erbschaften mit Canivete, Eau, Flacon und Gouverneur, den vier Mechanismen, die sie zusammenarbeiten lassen.",
+     "Setzt die übernommenen Ideen um: .app-Anwendungen, .kext-Treiber, plist-Einstellungen, Ordner /Applications und ~/Library."
+    ],
+    "pl": [
+     "Zbiera na jednej stronie to, co pouOS przejmuje z FreeBSD, 4.4BSD, OpenBSD, NetBSD, NeXTSTEP, Rhapsody i Darwin.",
+     "Pokazuje dla każdego, co dokładnie wnosi, a czego nie ma, ze statusem: zintegrowany, częściowy, inspiracja lub niezintegrowany.",
+     "Łączy te dziedzictwa z Canivete, Eau, Flacon i Gubernatorem – czterema mechanizmami, dzięki którym działają razem.",
+     "Wdraża przejęte pomysły: aplikacje .app, sterowniki .kext, preferencje plist, foldery /Applications i ~/Library."
+    ],
+    "ja": [
+     "pouOS が FreeBSD、4.4BSD、OpenBSD、NetBSD、NeXTSTEP、Rhapsody、Darwin から受け継ぐものを 1 ページにまとめます。",
+     "それぞれが何をもたらし、何が含まれないかを、「統合済み」「一部」「着想」「未統合」の状態とともに示します。",
+     "これらの遺産を、連携させる 4 つの仕組み(Canivete、Eau、Flacon、ガバナー)に結び付けます。",
+     "受け継いだ考え方を実践します:.app アプリ、.kext ドライバ、plist 設定、/Applications と ~/Library フォルダ。"
+    ],
+    "en": [
+     "Gathers on one page what pouOS takes from FreeBSD, 4.4BSD, OpenBSD, NetBSD, NeXTSTEP, Rhapsody and Darwin.",
+     "Shows for each exactly what it contributes and what is not included, with a status: integrated, partial, inspiration or not integrated.",
+     "Links these heritages to Canivete, Eau, Flacon and the Governor, the four mechanisms that make them work together.",
+     "Puts the borrowed ideas into practice: .app applications, .kext drivers, plist preferences, /Applications and ~/Library folders."
+    ]
+   },
+   "res": {
+    "fr": [
+     "Vous savez précisément d'où vient chaque fonction de pouOS et ce qui n'y est pas.",
+     "Un seul bureau cohérent au-dessus d'héritages très différents.",
+     "Aucune promesse floue : chaque héritage est clairement marqué, jamais gonflé."
+    ],
+    "ptbr": [
+     "Você sabe exatamente de onde vem cada função do pouOS e o que não está nele.",
+     "Uma única área de trabalho coerente sobre heranças bem diferentes.",
+     "Nenhuma promessa vaga: cada herança vem claramente marcada, nunca inflada."
+    ],
+    "pt": [
+     "Fica a saber exatamente de onde vem cada função do pouOS e o que não existe nele.",
+     "Uma única secretária coerente sobre heranças muito diferentes.",
+     "Nenhuma promessa vaga: cada herança vem claramente marcada, nunca inflacionada."
+    ],
+    "es": [
+     "Sabe exactamente de dónde viene cada función de pouOS y qué no existe en él.",
+     "Un solo escritorio coherente sobre herencias muy distintas.",
+     "Ninguna promesa vaga: cada herencia está claramente marcada, nunca inflada."
+    ],
+    "it": [
+     "Sai con precisione da dove viene ogni funzione di pouOS e cosa non c'è.",
+     "Una sola scrivania coerente sopra eredità molto diverse.",
+     "Nessuna promessa vaga: ogni eredità è chiaramente indicata, mai gonfiata."
+    ],
+    "de": [
+     "Sie wissen genau, woher jede Funktion von pouOS stammt und was fehlt.",
+     "Ein einziger, stimmiger Desktop über sehr unterschiedlichen Erbschaften.",
+     "Keine vagen Versprechen: Jede Erbschaft ist klar gekennzeichnet, nie aufgebläht."
+    ],
+    "pl": [
+     "Wiesz dokładnie, skąd pochodzi każda funkcja pouOS i czego w nim nie ma.",
+     "Jeden spójny pulpit nad bardzo różnymi dziedzictwami.",
+     "Żadnych mglistych obietnic: każde dziedzictwo jest jasno oznaczone, nigdy wyolbrzymione."
+    ],
+    "ja": [
+     "pouOS の各機能がどこから来たのか、何が含まれないのかが正確に分かります。",
+     "大きく異なる遺産の上に、一貫した 1 つのデスクトップが載っています。",
+     "曖昧な約束はありません。各遺産は誇張なく明確に表示されます。"
+    ],
+    "en": [
+     "You know exactly where each pouOS feature comes from and what is not in it.",
+     "One coherent desktop on top of very different heritages.",
+     "No vague promises: each heritage is clearly labelled, never inflated."
+    ]
+   },
+   "como": {
+    "fr": "Ouvrez Réglages ▸ Canivete, Eau et Flacon ▸ Crossfade, ou l'onglet correspondant de « À propos de ce pouOS ». Chaque système a sa fiche.",
+    "ptbr": "Abra Ajustes ▸ Canivete, Eau e Flacon ▸ Crossfade, ou a aba correspondente de “Sobre este pouOS”. Cada sistema tem sua ficha.",
+    "pt": "Abra Definições ▸ Canivete, Eau e Flacon ▸ Crossfade, ou o separador correspondente de “Acerca deste pouOS”. Cada sistema tem a sua ficha.",
+    "es": "Abra Ajustes ▸ Canivete, Eau y Flacon ▸ Crossfade, o la pestaña correspondiente de «Acerca de este pouOS». Cada sistema tiene su ficha.",
+    "it": "Apri Impostazioni ▸ Canivete, Eau e Flacon ▸ Crossfade, o la scheda corrispondente di «Informazioni su questo pouOS». Ogni sistema ha la sua scheda.",
+    "de": "Öffnen Sie Einstellungen ▸ Canivete, Eau und Flacon ▸ Crossfade oder den passenden Reiter in „Über diesen pouOS“. Jedes System hat sein Datenblatt.",
+    "pl": "Otwórz Ustawienia ▸ Canivete, Eau i Flacon ▸ Crossfade lub odpowiednią kartę w „Ten pouOS”. Każdy system ma swoją kartę.",
+    "ja": "「設定 ▸ Canivete・Eau・Flacon ▸ Crossfade」か、「このpouOSについて」の該当タブを開きます。各システムごとに説明があります。",
+    "en": "Open Settings ▸ Canivete, Eau and Flacon ▸ Crossfade, or the matching tab in “About this pouOS”. Each system has its own sheet."
+   },
+   "lim": {
+    "fr": "C'est une présentation et une architecture de compatibilité, pas un système séparé : aucun code NeXTSTEP, Rhapsody ni Darwin n'est inclus.",
+    "ptbr": "É uma apresentação e uma arquitetura de compatibilidade, não um sistema separado: nenhum código de NeXTSTEP, Rhapsody ou Darwin está incluído.",
+    "pt": "É uma apresentação e uma arquitetura de compatibilidade, não um sistema separado: nenhum código de NeXTSTEP, Rhapsody ou Darwin está incluído.",
+    "es": "Es una presentación y una arquitectura de compatibilidad, no un sistema aparte: no se incluye código de NeXTSTEP, Rhapsody ni Darwin.",
+    "it": "È una presentazione e un'architettura di compatibilità, non un sistema separato: non è incluso alcun codice di NeXTSTEP, Rhapsody o Darwin.",
+    "de": "Es ist eine Darstellung und eine Kompatibilitätsarchitektur, kein eigenes System: Es ist kein Code von NeXTSTEP, Rhapsody oder Darwin enthalten.",
+    "pl": "To prezentacja i architektura zgodności, a nie osobny system: nie zawiera kodu NeXTSTEP, Rhapsody ani Darwin.",
+    "ja": "これは紹介と互換性アーキテクチャであり、別のシステムではありません。NeXTSTEP、Rhapsody、Darwin のコードは含まれません。",
+    "en": "It is a presentation and a compatibility architecture, not a separate system: no NeXTSTEP, Rhapsody or Darwin code is included."
+   }
+  }
+ }
+}

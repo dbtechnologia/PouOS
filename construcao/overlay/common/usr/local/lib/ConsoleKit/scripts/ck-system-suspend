@@ -1,0 +1,13 @@
+#!/bin/sh
+# pouOS : mettre en veille (S3). zzz s'en occupe ; repli sur acpiconf.
+if [ -x /usr/sbin/zzz ]; then
+	/usr/sbin/zzz
+elif [ -x /usr/sbin/acpiconf ]; then
+	/usr/sbin/acpiconf -s 3
+else
+	exit 1
+fi
+rc=$?
+# Au réveil : le Wi-Fi, le Bluetooth et le son sont remis en route par le démon plug and play.
+( /usr/local/libexec/pou-reseau-aide auto >/dev/null 2>&1 & )
+exit $rc

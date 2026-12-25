@@ -1,0 +1,12 @@
+{
+ "KPlugin": {
+  "Id": "pouOS-Indigo-Aurore",
+  "Name": "Indigo Aurore",
+  "Authors": [
+   {
+    "Name": "Projet pouOS"
+   }
+  ],
+  "License": "CC0-1.0"
+ }
+}

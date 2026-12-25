@@ -1,0 +1,123 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Manual do pouOS</title>
+<style>body{font-family:Inter,system-ui,sans-serif;max-width:820px;margin:40px auto;padding:0 24px;line-height:1.55;color:#1c1c22}
+h1{color:#5a64d8}h2{margin-top:2em;border-bottom:1px solid #e3e3ea;padding-bottom:.3em}table{border-collapse:collapse}
+td,th{border:1px solid #e3e3ea;padding:6px 10px;text-align:left}code{background:#f1f1f6;padding:1px 5px;border-radius:4px}
+@media (prefers-color-scheme:dark){body{background:#1c1c22;color:#e8e8ee}td,th{border-color:#3a3a44}code{background:#2a2a33}}</style>
+</head><body><h1>pouOS 0.1 — Manual rápido</h1>
+<h2>Menu de boot</h2>
+<ul>
+<li><strong>PCs UEFI:</strong> menu gráfico com ícones e nomes sempre visíveis. Use o mouse (se a placa-mãe permitir) ou as setas + Enter. Inicia sozinho em 5 segundos.</li>
+<li>Piolho: iniciar o pouOS · Seta azul: instalar · Monitor verde: vídeo seguro · Terminal: modo texto · Seta laranja: limpar caches · Globo: trocar idioma (o menu inteiro muda) · Engrenagem: menu avançado.</li>
+<li>Embaixo: Desligar, Reiniciar, Ajustes UEFI.</li>
+<li><strong>PCs só BIOS:</strong> menu de texto traduzido, pelo teclado.</li>
+</ul>
+<h2>Barra superior e Dock</h2>
+<ul>
+<li><strong>Piolho (canto esquerdo):</strong> Sobre este pouOS, Configuração do sistema, Forçar encerrar, Atualização de software, Abrir com Canivete; embaixo: Encerrar sessão, Repouso, Reiniciar, Desligar.</li>
+<li><strong>Rede (canto direito):</strong> redes Wi-Fi (clique e digite a senha), cabo, internet pelo USB do celular, <strong>VPN gratuita</strong> (Riseup, um clique), importar VPN (.ovpn / WireGuard .conf), "Bloquear internet sem VPN" e Bluetooth (teclados, mouses, controles).</li>
+<li><strong>Dock:</strong> Launchpad, apps e Lixeira. Ícones da área de trabalho ficam à direita, como no Mac.</li>
+</ul>
+<h2>Atalhos (Meta = tecla Windows/Cmd)</h2>
+<table>
+<thead>
+<tr>
+<th>Ação</th>
+<th>Atalho</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Buscar (Spotlight)</td>
+<td>Meta+Espaço</td>
+</tr>
+<tr>
+<td>Fechar janela</td>
+<td>Alt+F4 ou Meta+Q</td>
+</tr>
+<tr>
+<td>Alternar apps</td>
+<td>Alt+Tab</td>
+</tr>
+<tr>
+<td>Minimizar</td>
+<td>Meta+M</td>
+</tr>
+<tr>
+<td>Visão geral (Mission Control)</td>
+<td>Meta+W</td>
+</tr>
+<tr>
+<td>Mostrar a mesa</td>
+<td>Meta+D</td>
+</tr>
+<tr>
+<td>Forçar encerrar</td>
+<td>Meta+Alt+Esc</td>
+</tr>
+<tr>
+<td>Captura de tela: área / tela inteira / ferramenta</td>
+<td>Meta+Shift+4 / 3 / 5</td>
+</tr>
+<tr>
+<td>Texto ao vivo (copiar texto da tela)</td>
+<td>Meta+Shift+T</td>
+</tr>
+<tr>
+<td>Bloquear tela (sistema instalado)</td>
+<td>Meta+Ctrl+Q</td>
+</tr>
+</tbody>
+</table>
+<h2>Apps do pouOS</h2>
+<ul>
+<li><strong>Aparência e papel de parede:</strong> claro, escuro ou automático; cor de destaque; tamanho grande, médio, pequeno ou mínimo; 60 papéis de parede (10 dinâmicos, que mudam com a hora do dia).</li>
+<li><strong>Atualização de software:</strong> verifica sozinha a cada 24 h; botão "Atualizar tudo"; opção de instalar automaticamente.</li>
+<li><strong>Informações do sistema:</strong> todo o hardware, drivers em uso, pacotes .kext; carregar um driver ou ativá-lo no boot.</li>
+<li><strong>Texto ao vivo:</strong> copia o texto de uma área da tela, de imagens ou de vídeos (offline, 8 idiomas). Também no clique direito dos arquivos.</li>
+<li><strong>Abrir com Canivete:</strong> abre ou instala programas de Windows, Linux (.deb, .rpm, AppImage) e FreeBSD; sugere primeiro a versão nativa.</li>
+<li><strong>Teclado virtual</strong> e <strong>Caracteres especiais</strong> (kcharselect); gerenciador de fontes em Configuração do sistema &gt; Fontes.</li>
+</ul>
+<h2>Organização como no Mac</h2>
+<p><code>/Applications</code> (apps), <code>/Users</code> (pastas pessoais), <code>/Volumes</code> (discos e pendrives), <code>/Library/Preferences</code> (ajustes em .plist), <code>/System/Library/Extensions</code> (drivers em pacotes .kext por fabricante e geração). Comando <code>pou-kext</code> para listar, carregar, criar, empacotar e instalar drivers.</p>
+<h2>Desempenho</h2>
+<ul>
+<li>Boot em potência máxima; depois de a área de trabalho abrir, o processador passa a ajustar a velocidade conforme o uso.</li>
+<li>Sistema instalado: reserva de memória no disco = 20% do espaço livre (2 a 64 GB), para evitar travamentos quando a RAM enche.</li>
+<li>O boot aprende com o uso e pré-carrega os arquivos necessários.</li>
+<li>Ao reiniciar, as janelas abertas voltam como estavam.</li>
+</ul>
+<h2>Camadas do pouOS: Canivete, Eau, Flacon, Crossfade</h2>
+<ul>
+<li><strong>Canivete</strong> abre qualquer programa: nativo FreeBSD, Linux (camada Debian embutida) ou Windows (Wine). Programas só de macOS não rodam; veja alternativas em Réglages &gt; Canivete.</li>
+<li><strong>Eau</strong> é a cadeia gráfica (Vulkan, OpenGL, software) com troca automática; <strong>Flacon</strong> é a reserva de armazenamento que evita travamentos; <strong>Crossfade</strong> descreve a linhagem de sistemas (FreeBSD, BSD, NeXTSTEP, Mach, Rhapsody, Darwin) e o que cada um acrescenta ou não.</li>
+<li>Réglages &gt; Canivete, Eau &amp; Flacon mostra o uso em tempo real e o botão <strong>Medir o ganho</strong>, que compara com e sem cada camada na sua máquina e guarda o resultado com data. Nenhum número aparece antes de você medir.</li>
+</ul>
+<h2>Compatibilidade: Macs, Wi-Fi, formatos</h2>
+<ul>
+<li>Ao instalar em um Mac, a tela do disco mostra um aviso com o que funciona ou não. Macs com chip T2 (2018-2020) exigem confirmação; Macs com chip Apple (M1 em diante) não são suportados.</li>
+<li>O pouOS não instala dentro de APFS: reduza o macOS antes (Utilitário de Disco) e use "Ao lado", ou apague o disco. Para iniciar depois, segure a tecla Option.</li>
+<li>Wi-Fi sem driver FreeBSD (típico de Macs, Broadcom) é ativado pelo <strong>Wifibox</strong> (driver Linux numa pequena máquina virtual). É experimental, atende uma placa PCI (USB não) e exige IOMMU. Tenha um cabo Ethernet para a primeira conexão.</li>
+<li>Réglages &gt; Canivete, Eau &amp; Flacon &gt; "Compatibilidade deste computador" mostra o veredito para a sua máquina.</li>
+<li>Formatos: HFS+, APFS (leitura), .dmg, plist, NTFS, exFAT, ext2/3/4, iPhone (usbmuxd/ifuse) e codecs (ffmpeg, gstreamer) estão incluídos.</li>
+</ul>
+<h2>Loja e atualizações</h2>
+<ul>
+<li>Loja: Explorar, Instaladas e Atualizações. Clique num aplicativo para ver a ficha (descrição, licença, tamanho, site). Filtros por categoria e por compatibilidade (Windows/Wine, Mac e formatos Apple, Pilotes e hardware, Codecs e formatos); a busca entende "mac", "windows", "wifi", "dmg", "exe".</li>
+<li>Sem internet o catálogo continua navegável; instalar e atualizar exige conexão. No Live, instalações só persistem com a partição "pou-persist".</li>
+<li>A língua escolhida em Réglages &gt; Língua vale para todo o sistema, como no menu de boot.</li>
+</ul>
+<h2>Idioma do sistema (igual ao menu de boot)</h2>
+<p>Trocar o idioma em qualquer lugar do pouOS (menu de boot, tela de boas-vindas, instalador ou Ajustes do Sistema &gt; Idioma e região) faz o mesmo: idioma de todo o sistema, teclado, moeda e formatos (data, números) e fuso horário passam para o idioma escolhido. A sessão é reaberta sozinha para tudo aparecer traduzido; no instalador, ele volta à primeira etapa já no novo idioma. Durante a instalação o seletor fica bloqueado. No sistema instalado, o fuso escolhido na instalação é mantido.</p>
+<h2>VPN por país</h2>
+<p>Ajustes do Sistema &gt; VPN (ou o menu de rede na barra) &gt; <strong>VPN por país</strong>: escolha só o país e clique em Conectar. O pouOS baixa a lista do VPN Gate (projeto da Universidade de Tsukuba, servidores públicos de voluntários, formato OpenVPN), escolhe os melhores servidores daquele país e tenta o próximo se um não responder (até 5). Funciona por Wi-Fi, cabo ou celular em USB, porque a VPN sobe sobre a conexão ativa. "Bloquear internet sem VPN" corta tudo se a VPN cair. Cuidado: são servidores de voluntários, a velocidade varia e eles podem guardar registros; para dados sensíveis use uma VPN de confiança (Importar configuração). A primeira lista precisa de internet; depois fica guardada.</p>
+<h2>Telas e portas de vídeo</h2>
+<p>O pouOS detecta sozinho monitores em VGA, DVI, HDMI, DisplayPort e USB-C/Thunderbolt em modo DisplayPort: liga a tela nova no modo nativo com a maior taxa de atualização e, se o monitor declarar áudio, leva o som para ele (volta ao anterior ao desconectar). A qualidade do áudio segue o que o monitor anuncia (frequência até 192 kHz, 24 bits, canais). Em Ajustes do Sistema &gt; Telas: modo de cada tela, "Só esta tela", Estender, Duplicar, "Resolução máxima" e, em "Ajustes avançados", rotação, escala e posição (KDE). Limites: telas DisplayLink (USB) e docks Thunderbolt que não entregam saída de vídeo à placa gráfica não funcionam no FreeBSD; o som multicanal depende do aplicativo.</p>
+<h2>Wi-Fi dinâmico (sinal fraco)</h2>
+<p>A cada 5 s o pouOS lê o sinal real do Wi-Fi. Com sinal fraco (-72 dBm ou pior) ele desliga a economia de energia do rádio e busca um ponto de acesso melhor em segundo plano; com o sinal recuperado (-66 dBm ou melhor) volta ao normal. É só ajuste de software reversível: <strong>não aumenta o ganho da antena nem a potência de transmissão</strong> (limites do hardware e da lei) e não promete percentual de desempenho. Além disso: se o sinal cai rápido (você está se afastando do roteador), a busca por um ponto de acesso melhor começa antes do sinal ficar fraco; e se o sinal parece bom mas o roteador deixa de responder 3 vezes seguidas, o Wi-Fi se reassocia sozinho (no máximo uma vez a cada 2 minutos). O Bluetooth não tem controle dinâmico de potência no FreeBSD. Registro em /var/log/pou-antenne.log.</p>
+<h2>Problemas comuns</h2>
+<ul>
+<li><strong>Tela preta no boot:</strong> escolha "Vídeo seguro".</li>
+<li><strong>Wi-Fi não aparece:</strong> veja em Informações do sistema &gt; Rede se a placa tem driver; se não, use "Carregar driver". Placas Broadcom não têm driver no FreeBSD: o pouOS tenta o Wifibox (veja Compatibilidade); sem ele, use cabo Ethernet ou um adaptador Wi-Fi USB compatível.</li>
+<li><strong>VPN não conecta:</strong> a VPN gratuita precisa de internet funcionando; veja <code>/var/log/pou-vpn.log</code>.</li>
+<li><strong>Diagnóstico:</strong> modo texto no menu de boot e o comando <code>pou-diagnostic</code>.</li>
+</ul></body></html>

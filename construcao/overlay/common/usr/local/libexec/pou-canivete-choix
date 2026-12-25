@@ -1,0 +1,208 @@
+#!/usr/local/bin/python3.12
+"""pouOS — Canivete : choisir comment ouvrir ou installer un programme.
+
+Détecte le type du fichier (FreeBSD, Linux, Debian, RPM, Windows 32/64 bits,
+paquet .app, macOS…), cherche s'il existe une version native pouOS du même
+programme, puis propose les possibilités dans l'ordre recommandé :
+  1. version native déjà installée     -> l'ouvrir
+  2. version native disponible (pkg)   -> l'installer
+  3. couche de compatibilité adaptée   -> Linux / Wine 64 / Wine 32
+« Toujours faire ce choix pour ce programme » est mémorisé.
+"""
+import configparser, os, re, shlex, subprocess, sys
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QIcon, QFont
+from PyQt6.QtWidgets import (QApplication, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QRadioButton,
+                             QButtonGroup, QCheckBox, QPushButton, QFileDialog, QMessageBox)
+
+CANIVETE = "/usr/local/bin/pou-canivete"
+EQUIV = "/usr/local/share/pou/equivalents.txt"
+ALT_MAC = "/usr/local/share/pou/alternatives-mac.txt"
+CONF = os.path.expanduser("~/.config/pou/canivete.conf")
+
+l = os.environ.get("LANG", "fr"); l = "ptbr" if l.startswith("pt_BR") else l[:2]
+T = {
+ "fr": dict(titre="Ouvrir avec Canivete", choisir="Choisir un programme ou un paquet", type="Type détecté : %s",
+            natif_ok="Ouvrir la version pouOS de %s (recommandé)", natif_pkg="Installer la version pouOS de %s (recommandé)",
+            linux="Ouvrir avec la couche Linux", debian="Installer dans l'environnement Linux (Debian)",
+            rpm="Installer le paquet RPM dans l'environnement Linux", w64="Ouvrir avec Wine (Windows 64 bits)",
+            w32="Ouvrir avec Wine (Windows 32 bits)", freebsd="Ouvrir (programme FreeBSD natif)",
+            pkg="Installer le paquet FreeBSD", app="Ouvrir le paquet .app pouOS", toujours="Toujours faire ce choix pour ce programme",
+            ouvrir="Continuer", annuler="Annuler", aucune="pouOS ne peut pas exécuter ce format.",
+            mac="Les applications macOS ne fonctionnent pas sur pouOS.", alt="Équivalent conseillé : %s",
+            types=dict(freebsd="FreeBSD", **{"freebsd-pkg": "paquet FreeBSD"}, linux="Linux", debian="paquet Debian/Ubuntu",
+                       rpm="paquet RPM", windows="Windows 64 bits", windows32="Windows 32 bits", macos="macOS",
+                       **{"app-pouos": "application pouOS (.app)", "linux-installeur": "installateur Linux",
+                          "windows-script": "script Windows"}, script="script")),
+ "ptbr": dict(titre="Abrir com Canivete", choisir="Escolha um programa ou pacote", type="Tipo detectado: %s",
+            natif_ok="Abrir a versão pouOS de %s (recomendado)", natif_pkg="Instalar a versão pouOS de %s (recomendado)",
+            linux="Abrir com a camada Linux", debian="Instalar no ambiente Linux (Debian)",
+            rpm="Instalar o pacote RPM no ambiente Linux", w64="Abrir com Wine (Windows 64 bits)",
+            w32="Abrir com Wine (Windows 32 bits)", freebsd="Abrir (programa FreeBSD nativo)",
+            pkg="Instalar o pacote FreeBSD", app="Abrir o pacote .app do pouOS", toujours="Sempre fazer esta escolha para este programa",
+            ouvrir="Continuar", annuler="Cancelar", aucune="O pouOS não consegue executar este formato.",
+            mac="Aplicativos de macOS não funcionam no pouOS.", alt="Equivalente sugerido: %s",
+            types=dict(freebsd="FreeBSD", **{"freebsd-pkg": "pacote FreeBSD"}, linux="Linux", debian="pacote Debian/Ubuntu",
+                       rpm="pacote RPM", windows="Windows 64 bits", windows32="Windows 32 bits", macos="macOS",
+                       **{"app-pouos": "aplicativo pouOS (.app)", "linux-installeur": "instalador Linux",
+                          "windows-script": "script Windows"}, script="script")),
+ "en": dict(titre="Open with Canivete", choisir="Choose a program or package", type="Detected type: %s",
+            natif_ok="Open the pouOS version of %s (recommended)", natif_pkg="Install the pouOS version of %s (recommended)",
+            linux="Open with the Linux layer", debian="Install into the Linux environment (Debian)",
+            rpm="Install the RPM package into the Linux environment", w64="Open with Wine (Windows 64-bit)",
+            w32="Open with Wine (Windows 32-bit)", freebsd="Open (native FreeBSD program)",
+            pkg="Install the FreeBSD package", app="Open the pouOS .app bundle", toujours="Always do this for this program",
+            ouvrir="Continue", annuler="Cancel", aucune="pouOS cannot run this format.",
+            mac="macOS applications do not run on pouOS.", alt="Suggested equivalent: %s",
+            types=dict(freebsd="FreeBSD", **{"freebsd-pkg": "FreeBSD package"}, linux="Linux", debian="Debian/Ubuntu package",
+                       rpm="RPM package", windows="Windows 64-bit", windows32="Windows 32-bit", macos="macOS",
+                       **{"app-pouos": "pouOS application (.app)", "linux-installeur": "Linux installer",
+                          "windows-script": "Windows script"}, script="script")),
+}
+for k in ("pt", "es", "it", "de", "pl", "ja"):
+    T[k] = T["ptbr"] if k == "pt" else T["en"]
+L = T.get(l, T["en"])
+
+
+def sh(*c, timeout=15):
+    try:
+        return subprocess.run(c, capture_output=True, text=True, timeout=timeout).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def equivalent(nom):
+    """(paquet, desktop, nom affiché) d'une version native, ou None."""
+    base = re.sub(r"\.(exe|msi|deb|rpm|appimage|dmg|app|pkg|run)$", "", nom.lower())
+    try:
+        for ligne in open(EQUIV):
+            if ligne.startswith("#") or "|" not in ligne:
+                continue
+            motif, pkg, desk, aff = (ligne.rstrip("\n").split("|") + ["", "", ""])[:4]
+            if re.search(r"(^|[^a-z0-9])" + re.escape(motif) + r"($|[^a-z0-9])", base):
+                return pkg, desk, aff
+    except OSError:
+        pass
+    return None
+
+
+def desktop_installe(desk):
+    for d in ("/usr/local/share/applications", "/usr/share/applications",
+              os.path.expanduser("~/.local/share/applications")):
+        if desk and os.path.exists(os.path.join(d, desk)):
+            return True
+    return False
+
+
+def alternative_mac(nom):
+    n = re.sub(r"\.(dmg|app|pkg)/?$", "", os.path.basename(nom.rstrip("/")), flags=re.I).lower()
+    try:
+        for ligne in open(ALT_MAC):
+            a, b = ligne.rstrip("\n").split("|", 1)
+            if a.lower() == n:
+                return b
+    except (OSError, ValueError):
+        pass
+    e = equivalent(n)
+    return e[2] if e else None
+
+
+def lancer(cmd):
+    subprocess.Popen(cmd, start_new_session=True)
+
+
+def main():
+    app = QApplication(sys.argv)
+    app.setDesktopFileName("pou-canivete-choisir")
+    app.setWindowIcon(QIcon("/usr/local/share/pou/pou-logo-couleur.png") if "pou-canivete-choisir" == "pou-apropos" else QIcon.fromTheme("pou-canivete-choisir", QIcon("/usr/local/share/pou/pou-logo-couleur.png")))
+    f = sys.argv[1] if len(sys.argv) > 1 else QFileDialog.getOpenFileName(None, L["choisir"], os.path.expanduser("~/Téléchargements"))[0]
+    if not f:
+        return
+    f = os.path.abspath(f)
+    nom = os.path.basename(f.rstrip("/"))
+    type_ = sh(CANIVETE, "identifier", f)
+
+    cfg = configparser.ConfigParser()
+    cfg.read(CONF)
+    cle = re.sub(r"[^a-z0-9]+", "-", nom.lower())
+    if cfg.has_option("choix", cle):
+        exec_choix(cfg.get("choix", cle), f)
+        return
+
+    if type_ == "macos":
+        alt = alternative_mac(nom)
+        QMessageBox.information(None, L["titre"], L["mac"] + ("\n\n" + L["alt"] % alt if alt else ""))
+        return
+
+    choix = []          # (identifiant, libellé)
+    e = equivalent(nom) if type_ not in ("freebsd", "freebsd-pkg", "app-pouos") else None
+    if e:
+        pkg, desk, aff = e
+        if desktop_installe(desk):
+            choix.append(("natif-ouvrir:" + desk, L["natif_ok"] % aff))
+        elif pkg:
+            choix.append(("natif-installer:" + pkg, L["natif_pkg"] % aff))
+    par_type = {
+        "freebsd": [("ouvrir", L["freebsd"])], "script": [("ouvrir", L["freebsd"])],
+        "freebsd-pkg": [("ouvrir", L["pkg"])], "app-pouos": [("ouvrir", L["app"])],
+        "linux": [("ouvrir", L["linux"])], "linux-installeur": [("ouvrir", L["linux"])],
+        "debian": [("ouvrir", L["debian"])], "rpm": [("ouvrir", L["rpm"])],
+        "windows": [("wine64", L["w64"]), ("wine32", L["w32"])],
+        "windows32": [("wine32", L["w32"])], "windows-script": [("ouvrir", L["w64"])],
+    }
+    choix += par_type.get(type_, [])
+    if not choix:
+        QMessageBox.warning(None, L["titre"], L["aucune"] + f"\n\n{nom}")
+        return
+
+    d = QDialog(); d.setWindowTitle(L["titre"]); d.setMinimumWidth(460)
+    v = QVBoxLayout(d); v.setSpacing(10)
+    h = QHBoxLayout()
+    ic = QLabel(); ic.setPixmap(QIcon.fromTheme("system-software-install").pixmap(48, 48)); h.addWidget(ic)
+    t = QLabel(f"<b>{nom}</b><br>" + L["type"] % L["types"].get(type_, type_)); t.setWordWrap(True)
+    h.addWidget(t, 1); v.addLayout(h)
+    groupe = QButtonGroup(d)
+    for i, (ident, texte) in enumerate(choix):
+        r = QRadioButton(texte); r.setProperty("ident", ident); groupe.addButton(r, i); v.addWidget(r)
+        if i == 0:
+            r.setChecked(True)
+    toujours = QCheckBox(L["toujours"]); v.addWidget(toujours)
+    hb = QHBoxLayout(); hb.addStretch()
+    a = QPushButton(L["annuler"]); a.clicked.connect(d.reject); hb.addWidget(a)
+    o = QPushButton(L["ouvrir"]); o.setDefault(True); o.clicked.connect(d.accept); hb.addWidget(o)
+    v.addLayout(hb)
+    if d.exec() != QDialog.DialogCode.Accepted:
+        return
+    ident = groupe.checkedButton().property("ident")
+    if toujours.isChecked():
+        if not cfg.has_section("choix"):
+            cfg.add_section("choix")
+        cfg.set("choix", cle, ident)
+        os.makedirs(os.path.dirname(CONF), exist_ok=True)
+        with open(CONF, "w") as fh:
+            cfg.write(fh)
+    exec_choix(ident, f)
+
+
+def exec_choix(ident, f):
+    if ident.startswith("natif-ouvrir:"):
+        lancer(["gtk-launch", ident.split(":", 1)[1].removesuffix(".desktop")]) if sh("which", "gtk-launch") \
+            else lancer(["kioclient6", "exec", "/usr/local/share/applications/" + ident.split(":", 1)[1]])
+    elif ident.startswith("natif-installer:"):
+        pkg = ident.split(":", 1)[1]
+        lancer(["konsole", "--hold", "-e", "doas", "pkg", "install", "-y", pkg])
+    elif ident == "wine32":
+        env = dict(os.environ, WINEARCH="win32")
+        n = re.sub(r"[^A-Za-z0-9_-]", "_", os.path.splitext(os.path.basename(f))[0])
+        env["WINEPREFIX"] = os.path.expanduser(f"~/.local/share/pou/wine/{n}-32")
+        os.makedirs(env["WINEPREFIX"], exist_ok=True)
+        subprocess.Popen(["wine", f], env=env, start_new_session=True)
+    else:   # « ouvrir » et « wine64 » : chemin standard de pou-canivete
+        if os.path.basename(f).lower().endswith((".deb", ".rpm", ".pkg")):
+            lancer(["konsole", "--hold", "-e", CANIVETE, "ouvrir", f])
+        else:
+            lancer([CANIVETE, "ouvrir", f])
+
+
+if __name__ == "__main__":
+    main()

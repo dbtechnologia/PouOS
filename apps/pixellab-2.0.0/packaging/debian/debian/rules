@@ -1,0 +1,11 @@
+#!/usr/bin/make -f
+# Para gerar o pacote pelo caminho oficial do Debian:
+#   cp -r packaging/debian/debian . && dpkg-buildpackage -us -uc -b
+%:
+	dh $@
+
+override_dh_auto_build:
+
+override_dh_auto_install:
+	sh scripts/stage.sh $(CURDIR)/debian/pixellab /usr
+	rm -f $(CURDIR)/debian/pixellab/usr/share/doc/pixellab/LICENSE

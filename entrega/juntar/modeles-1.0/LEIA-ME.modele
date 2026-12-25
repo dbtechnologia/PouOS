@@ -1,0 +1,79 @@
+pouOS 1.0 — ISO UNIVERSAL (64 bits + 32 bits) — COMO JUNTAR AS PARTES
+
+0. Apague as partes antigas que você já tinha baixado (a ISO mudou).
+1. Baixe TODAS as @@TOTAL@@ partes (pouos-1.0-universal.part00.tar.xz em diante)
+   para a mesma pasta, por exemplo Downloads.
+2. Descompacte este pacote (juntar-pouos.zip) na mesma pasta.
+3. Rode o script:
+   - Mac (qualquer versão do macOS / OS X, inclusive Mojave) — jeito mais seguro:
+       a) abra o Terminal (Launchpad > Outros > Terminal);
+       b) digite  sh  e um espaço (não aperte Enter ainda);
+       c) arraste o arquivo Juntar-pouOS.command para dentro da janela do Terminal;
+       d) aperte Enter.
+     Esse jeito não precisa de permissão de execução nem de liberar o Gatekeeper.
+     Dois cliques também funcionam na maioria dos casos (na primeira vez: botão
+     direito > Abrir > Abrir; no macOS 15 em diante: Ajustes > Privacidade e
+     Segurança > "Abrir mesmo assim").
+   - Windows: dois cliques em Juntar-pouOS.bat.
+   - Linux: sh Juntar-pouOS.command
+
+Se o Mac não conseguir descompactar .tar.xz (Mac muito antigo): dê dois cliques em
+cada parte com o The Unarchiver ou o Keka (grátis); isso gera os pedaços
+(.piece00, .piece01...). Rode o script de novo: ele acha os pedaços sozinho,
+mesmo dentro de subpastas.
+O script grava um relatório (pouOS-juntar.log) na pasta de trabalho; se algo
+falhar, mande esse arquivo.
+
+O script procura as partes na pasta dele e em Downloads, Mesa e Documentos
+(podem estar em pastas diferentes). Na primeira passada ele confere TODAS as
+partes de uma vez e lista tudo o que falta ou está incompleto; baixe só essas e
+rode de novo. Depois descompacta, junta e verifica a integridade. Para achar
+uma parte corrompida: VERIFICAR=1 sh Juntar-pouOS.command (no Windows: set VERIFICAR=1 antes). O resultado é pouos-1.0-universal.iso (@@ISO_GB@@ GB).
+Espaço livre necessário durante a junção: cerca de @@LIVRE_GB@@ GB.
+
+Gravar no pendrive (32 GB ou mais: a ISO tem @@ISO_GB@@ GB): balenaEtcher, ou no Mac:
+   diskutil list                      (descubra o disco, ex.: disk2)
+   diskutil unmountDisk /dev/disk2
+   sudo dd if=pouos-1.0-universal.iso of=/dev/rdisk2 bs=4m
+   (Confira o número do disco: o dd apaga tudo nele.)
+
+UMA ISO PARA TODOS OS PCs (Intel e AMD, 64 e 32 bits)
+ A ISO traz duas edições do mesmo pouOS:
+   64 bits (x86-64, KDE Plasma)  : PCs de 64 bits, UEFI ou BIOS. É a edição principal.
+   32 bits (i386, "Leve": XFCE)  : PCs antigos de 32 bits. Mesmo visual (barra no topo + Dock),
+                                   ícones da mesa à direita, mesmos apps.
+ Como a escolha acontece:
+   - PC de 64 bits: inicia a edição 64 bits sozinho.
+   - PC de 32 bits (BIOS): o menu tenta a edição 64 bits, o processador recusa e o pouOS
+     inicia sozinho a edição 32 bits. Também há as opções manuais "Iniciar pouOS 32 bits
+     (Leve)" e "Instalar pouOS 32 bits (Leve)" no menu de texto.
+ Regras da edição 32 bits:
+   - Só inicia por pendrive/disco no modo BIOS (Legacy/CSM), não por DVD gravado nem por UEFI
+     (a edição 64 bits inicia por DVD e UEFI).
+   - Precisa de processador com SSE2 (Pentium 4, Pentium M, Athlon 64 ou mais novo) e 1 GB de RAM
+     (2 GB recomendado). Processadores mais antigos (Pentium III, Athlon XP) não são suportados.
+   - No Live 32 bits o sistema (/usr/local) é somente leitura; a pasta pessoal e os ajustes ficam
+     guardados no pendrive. Para instalar programas novos, instale o pouOS no disco.
+   - Aplicativos de 32 bits e de 64 bits rodam cada um na sua edição.
+ Para o instalador do PC de 64 bits, "Instalar pouOS" no menu; para o de 32 bits, "Instalar
+ pouOS 32 bits (Leve)".
+
+MENU DE BOOT DO pouOS
+ PCs UEFI (a maioria dos PCs desde 2012): menu gráfico com ícones.
+   Mouse ou setas + Enter. Começa sozinho em 5 segundos.
+   Piolho            iniciar o pouOS Live
+   Seta para baixo   instalar o pouOS
+   Monitor verde     vídeo seguro (use se a tela ficar preta)
+   Terminal          modo texto / diagnóstico
+   Seta laranja      limpar caches e temporários
+   Globo             trocar o idioma: o menu inteiro muda na hora
+                     (Tab no globo mostra a lista de idiomas)
+   Engrenagem        menu de texto avançado
+   Embaixo: desligar, reiniciar, configurações da placa-mãe.
+   O mouse depende da placa-mãe; se não aparecer, use o teclado.
+ PCs antigos só BIOS: menu de texto, só teclado; a opção "Idioma"
+   também traduz o menu.
+
+A primeira abertura pelo pendrive pode levar alguns minutos com a tela
+preta e só o cursor: é o sistema carregando. Se passar de 5 minutos,
+reinicie e escolha "Vídeo seguro".

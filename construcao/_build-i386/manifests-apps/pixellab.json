@@ -1,0 +1,431 @@
+{
+ "name": "pixellab",
+ "origin": "graphics/pixellab",
+ "version": "1.0.0",
+ "comment": "Editor de imagens, revelador de fotos, quadro infinito e criador de imagens",
+ "desc": "PixelLab: edição em camadas, revelação não destrutiva de fotos, quadro infinito e criação de imagens a partir de texto. Ferramentas inteligentes locais, sem internet.",
+ "maintainer": "pixellab@localhost",
+ "www": "https://example.invalid/pixellab",
+ "abi": "FreeBSD:14:i386",
+ "arch": "FreeBSD:14:i386",
+ "prefix": "/usr/local",
+ "flatsize": 980027,
+ "licenselogic": "single",
+ "licenses": [
+  "GPLv3"
+ ],
+ "categories": [
+  "graphics"
+ ],
+ "deps": {
+  "py312-qt5-pyqt": {
+   "origin": "devel/py-qt5-pyqt",
+   "version": "5.15.11_2"
+  },
+  "py312-numpy": {
+   "origin": "math/py-numpy",
+   "version": "2.4.6_2,1"
+  },
+  "py312-pillow": {
+   "origin": "graphics/py-pillow",
+   "version": "13.0.0_1"
+  },
+  "desktop-file-utils": {
+   "origin": "devel/desktop-file-utils",
+   "version": "0.28"
+  },
+  "shared-mime-info": {
+   "origin": "misc/shared-mime-info",
+   "version": "2.4_2"
+  },
+  "python312": {
+   "origin": "lang/python312",
+   "version": "3.12.16_1"
+  }
+ },
+ "files": {
+  "/usr/local/share/metainfo/io.github.pixellab.PixelLab.metainfo.xml": {
+   "sum": "e2d0bb2e062cb27b4158f3e0bf8695957850fd80c9d4ff00cdbf44053f3b0009",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/doc/pixellab/README.md": {
+   "sum": "4f2cd4833cecca9f7ec9b6fc5702ac948ede046b6c9bb86fd162273e2f80574f",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/doc/pixellab/LICENSE": {
+   "sum": "594b18f5b6c0cf7c6bac8eec817bec3b982a2129e5bc042da75c182453ad74ad",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/__init__.py": {
+   "sum": "2d0bbb13592d05e8b82e9b90591dec4812acfb73ae6f406d0fb184dea0dfe1b3",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/__main__.py": {
+   "sum": "6a124a48b63a39a2e01a194498d34578da0590a8188eff0cd69874a8d670bd79",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/app.py": {
+   "sum": "f1ca017dab6881e23865f423887b15c847896e0823ea25ee40125a8ac86e2b7e",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/ui/common.py": {
+   "sum": "f26f1d75735891930fd5730c9ef10f172d85760505d503a22a180b2c682cc031",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/ui/theme.py": {
+   "sum": "432494442b315452a769dada2228478d5ae1eda93e1ca1e9827a6c779a6a56e9",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/ui/mainwindow.py": {
+   "sum": "fb650ff2cefb5738579a1094b2e099cd3e71e7f5ee371c614266582c922c3cfa",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/ui/__init__.py": {
+   "sum": "5afeabb5285c6047efec7b03d372cddb5ddde23c40b6c49b03680af61dddb10c",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/ui/home.py": {
+   "sum": "fd1468b6f789e77d15a1b998384db179e3c84ce0ffde379edc4af52f6210495e",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/ui/board.py": {
+   "sum": "ca9721324ffdd1324c2ad3c6be516cd15763c9c7494c3003defc782484215707",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/ui/canvas.py": {
+   "sum": "d7b0104b238aa161037392b59f4450b443e7e367a2184a4e5e433cca6968a6bb",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/ui/photos.py": {
+   "sum": "a3ca14eb1e67316ccb03f99a8b29afc5cf7d60815be20ad152587ce778f14a42",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/ui/editor.py": {
+   "sum": "ad35835a6f7d5b0dd8df6412d205da2519beb170cb7859d0c6421f94ff8615c0",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/ui/create.py": {
+   "sum": "430a0f0a20654b039d7f8861623be2c24b526557f828ea21c7b83138c646d6f2",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/ui/__pycache__/mainwindow.cpython-313.pyc": {
+   "sum": "b1d6ceaf0df08a32628d236e64f1039ffc3eebead09c251f965274685f6ca46b",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/ui/__pycache__/editor.cpython-313.pyc": {
+   "sum": "08705b4c512ee56607db82a2679004d7a6fa71f5f77ae2f8d5cd7a6b69630671",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/ui/__pycache__/common.cpython-313.pyc": {
+   "sum": "1d908f1f186c69decc2aba3347c0bc6a77bf18779b72eb3e854d550715595d91",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/ui/__pycache__/theme.cpython-313.pyc": {
+   "sum": "036f24276c9cf5fd5a8ddf0f3971a49a056c092efbbc2876dcb520e410d01a80",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/ui/__pycache__/home.cpython-313.pyc": {
+   "sum": "677b6225f898812c5f80bc830dc2e18d1526acf9d1ed1db101ce7d0c53b8613d",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/ui/__pycache__/canvas.cpython-313.pyc": {
+   "sum": "16d07326043480813d2b3eae5e5b9009236d3605b4353b3b878b06a1c966f40b",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/ui/__pycache__/create.cpython-313.pyc": {
+   "sum": "ee99063bfe01c6f99d9b1e25ff6fecca5006f3e17f19f823bdba154d37c2fc7a",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/ui/__pycache__/__init__.cpython-313.pyc": {
+   "sum": "a0d2723437378034af13a6af9f05b18d11e880064991a553f1d722fa08dc5197",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/ui/__pycache__/photos.cpython-313.pyc": {
+   "sum": "97335b430e93c66d798349f4fc3adc900e1dc25021ed3b432e91b739ff575546",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/ui/__pycache__/board.cpython-313.pyc": {
+   "sum": "2522ff711683a30147ddbffa583f0dc5cd1c62fe4d7631574660fff567516299",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/__pycache__/app.cpython-313.pyc": {
+   "sum": "d205165a8b6954e1505e3b5f4df06c419d7e807f2d9ab47509ac46da4ea84493",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/__pycache__/__main__.cpython-313.pyc": {
+   "sum": "62adbed96b8e3e468388ce806152f002e6a52f8fbe853924079d24742457bc57",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/__pycache__/__init__.cpython-313.pyc": {
+   "sum": "ee0778b8f8087b77211c30f5bd7089bfbcc7aa8a4d44e68b1b33ad141b544f79",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/core/paths.py": {
+   "sum": "800c308dccb13ec5a08173972447e4d4c4fa452a721d114f0b8bd8424f3a56b8",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/core/smart.py": {
+   "sum": "f281ad2fc27a049fbe0bc921b9111ed6e1206e93f242d6959fb5593a50155818",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/core/document.py": {
+   "sum": "28161d3e004c313379628e2d6adeb34f0915d0171c418b2420b961d9d402c8cc",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/core/__init__.py": {
+   "sum": "094dea1a718c23f795ef1a1e7be30d7d81fb012a43464c0ea1f4b7dd8cc60d59",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/core/effects.py": {
+   "sum": "c0ccce1cc3c9a3594523f50f11732a3c39fa18ed216cd498b551580581b53f5c",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/core/presets.py": {
+   "sum": "ba1736080bc44fe5535adeddd88f7553ec8ab5280958e4ef762b0ccca485c1ff",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/core/adjustments.py": {
+   "sum": "ff6007011b0c8c77dddf61d65b7b6dc21277522c433e6c061af9b3f829c2d41f",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/core/imaging.py": {
+   "sum": "23f498034e600334add3cb960aeb62ed7224f0890128ff33ca5aa967f2ff700d",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/core/library.py": {
+   "sum": "c992ce9ba6a0e52ccaaf52ce84433543282c0c93a129ebc02b9948bcebaf7fd1",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/core/generate.py": {
+   "sum": "04ead52b35f66bad4810549e3496d0272a1fe742688e8cccfd8b6332a8c02874",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/core/__pycache__/library.cpython-313.pyc": {
+   "sum": "d06a40d3e83f31fbf8fc2b23c9603e1567bbacd0ad2132e5125696c582b61d34",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/core/__pycache__/imaging.cpython-313.pyc": {
+   "sum": "825aad670090658fd23140d450a99137c9ce5105338a223f5511b93499773882",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/core/__pycache__/presets.cpython-313.pyc": {
+   "sum": "16b801e7eae15c9baa3b0a041145e72d40c0e7205cf6f89a8b2175547f2e1a0b",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/core/__pycache__/document.cpython-313.pyc": {
+   "sum": "20b28333200f8f2b8599fef814b5b3855a83efcc434a4fb39761b16816e6cc8a",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/core/__pycache__/paths.cpython-313.pyc": {
+   "sum": "a2bab691d6bcf53a89cb57483761fd39ca2c2b980b5af52d3ebebcdc4449f227",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/core/__pycache__/generate.cpython-313.pyc": {
+   "sum": "c18e46986787b751d267618f3da84609a0c47abcfabc55648e55503424752379",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/core/__pycache__/smart.cpython-313.pyc": {
+   "sum": "9bc12827ab40e28f7c6cfa4397aefc3552dbc6d1aa3a3bacbdea240d13ab672b",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/core/__pycache__/effects.cpython-313.pyc": {
+   "sum": "e988efd64e1e45cc99cae92b5f021907db96818b7a0e434801ed8b1475a5cb6a",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/core/__pycache__/__init__.cpython-313.pyc": {
+   "sum": "f7b0e217009d944b6bcc10191bae7af702f0ed11792005768859846579cef7a3",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/pixellab/pixellab/core/__pycache__/adjustments.cpython-313.pyc": {
+   "sum": "16cac7931120fe81059e33254c9df229fa821aed5cf3058255efca21347f416e",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/man/man1/pixellab.1.gz": {
+   "sum": "e5b4cfc98955554afc9541f909b1347bba369d77f20367b1ce4b32d930fc06d3",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/icons/hicolor/scalable/apps/pixellab.svg": {
+   "sum": "dfcdacd02c772431d7950530dcc319d8f4abed8d93d9b3ba0b1c298cbb3fa5b2",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/icons/hicolor/64x64/apps/pixellab.png": {
+   "sum": "2e2795e510ecf79b0e0e468874583c39f82e396768804551309722e854715dc6",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/icons/hicolor/48x48/apps/pixellab.png": {
+   "sum": "27721fbd9e74aa240a2ee6ae7fddbdb695260b74cc4b54a8f19fd97d93bf5d2d",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/icons/hicolor/128x128/apps/pixellab.png": {
+   "sum": "2e6041918bc94db1f6f7fd1cb2d0d4d227aee505e0a5f748f1722db72ee598bd",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/icons/hicolor/24x24/apps/pixellab.png": {
+   "sum": "c800f56a50ed979fcad4bfe4225dff4b0cce8d82f4a9078702bb27ca7e79e500",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/icons/hicolor/16x16/apps/pixellab.png": {
+   "sum": "041d8f982193c7459f74d5dcbb47a15e85775d89c97848bf1ae7e13af9399ef2",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/icons/hicolor/32x32/apps/pixellab.png": {
+   "sum": "5b01f85beabaf232c1a2bcf2389871a7622410dc6f69714d99eacc619e980679",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/icons/hicolor/256x256/apps/pixellab.png": {
+   "sum": "cc4499fd1de926485d405de5fa1c1f56457760c9c9f14360da40ec9bab8f68d1",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/mime/packages/pixellab.xml": {
+   "sum": "561bce3a0c5017b29518136b1f97b23a6873b293d993ba563fb1b95a44fa002b",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/applications/pixellab.desktop": {
+   "sum": "2961f9820256c4289bab482a6e2316777a08f18306ba56a3d2e15e6bbc44e7a8",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/bin/pixellab": {
+   "sum": "5f1567489a139789d3d81f145b49c3e8c55a28e4864c1f176d3d683f2a0f9497",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0755"
+  }
+ },
+ "directories": {
+  "/usr/local/share/doc/pixellab": {
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0755"
+  },
+  "/usr/local/share/pixellab": {
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0755"
+  },
+  "/usr/local/share/pixellab/pixellab": {
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0755"
+  }
+ }
+}

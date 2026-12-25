@@ -1,0 +1,31 @@
+#!/bin/sh
+#
+# PROVIDE: pou_persist
+# REQUIRE: FILESYSTEMS pou_dbs
+# BEFORE: pou_compat LOGIN dbus cupsd
+# KEYWORD: nojail shutdown
+#
+# pouOS Live — permanence. Rend le système Live écrivable (unionfs sur /usr/local, /compat/debian et
+# /boot/modules : les applications téléchargées s'installent), et, si la clé a la partition « pou-persist »,
+# conserve /home, les applications, les comptes, le Wi-Fi, le Bluetooth et les réglages.
+. /etc/rc.subr
+name=pou_persist
+rcvar=pou_persist_enable
+: ${pou_persist_enable:=YES}
+start_cmd=pou_persist_start
+stop_cmd=pou_persist_stop
+
+pou_persist_start() {
+  [ -f /etc/diskless ] || return 0
+  /usr/local/libexec/pou-persistance activer
+  [ -f /var/run/pou-persistant ] && ( /usr/local/libexec/pou-persistance boucle >/dev/null 2>&1 & )
+  return 0
+}
+
+pou_persist_stop() {
+  [ -f /var/run/pou-persistant ] || return 0
+  [ -f /var/run/pou-persist-boucle.pid ] && kill "$(cat /var/run/pou-persist-boucle.pid)" 2>/dev/null
+  /usr/local/libexec/pou-persistance arreter
+}
+load_rc_config $name
+run_rc_command "$1"

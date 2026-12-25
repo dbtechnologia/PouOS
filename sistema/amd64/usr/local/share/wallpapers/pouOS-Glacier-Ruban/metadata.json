@@ -1,0 +1,12 @@
+{
+ "KPlugin": {
+  "Id": "pouOS-Glacier-Ruban",
+  "Name": "Glacier Ruban",
+  "Authors": [
+   {
+    "Name": "Projet pouOS"
+   }
+  ],
+  "License": "CC0-1.0"
+ }
+}

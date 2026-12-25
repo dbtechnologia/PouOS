@@ -1,0 +1,192 @@
+{
+ "statuts": {
+  "integre": {
+   "fr": "Intégré",
+   "ptbr": "Integrado",
+   "pt": "Integrado",
+   "es": "Integrado",
+   "it": "Integrato",
+   "de": "Integriert",
+   "pl": "Zintegrowane",
+   "ja": "統合済み",
+   "en": "Integrated"
+  },
+  "partiel": {
+   "fr": "Partiel",
+   "ptbr": "Parcial",
+   "pt": "Parcial",
+   "es": "Parcial",
+   "it": "Parziale",
+   "de": "Teilweise",
+   "pl": "Częściowe",
+   "ja": "一部",
+   "en": "Partial"
+  },
+  "inspiration": {
+   "fr": "Inspiration",
+   "ptbr": "Inspiração",
+   "pt": "Inspiração",
+   "es": "Inspiración",
+   "it": "Ispirazione",
+   "de": "Inspiration",
+   "pl": "Inspiracja",
+   "ja": "着想",
+   "en": "Inspiration"
+  },
+  "non": {
+   "fr": "Non intégré",
+   "ptbr": "Não integrado",
+   "pt": "Não integrado",
+   "es": "No integrado",
+   "it": "Non integrato",
+   "de": "Nicht integriert",
+   "pl": "Niezintegrowane",
+   "ja": "未統合",
+   "en": "Not integrated"
+  }
+ },
+ "systemes": [
+  {
+   "nom": "FreeBSD 15.1",
+   "statut": "integre",
+   "texte": {
+    "fr": "Base du système : noyau, pilotes, ZFS/UFS, pare-feu pf, paquets, couche Linux.",
+    "ptbr": "Base do sistema: kernel, drivers, ZFS/UFS, firewall pf, pacotes, camada Linux.",
+    "pt": "Base do sistema: núcleo, drivers, ZFS/UFS, firewall pf, pacotes, camada Linux.",
+    "es": "Base del sistema: núcleo, controladores, ZFS/UFS, cortafuegos pf, paquetes, capa Linux.",
+    "it": "Base del sistema: kernel, driver, ZFS/UFS, firewall pf, pacchetti, livello Linux.",
+    "de": "Systembasis: Kernel, Treiber, ZFS/UFS, pf-Firewall, Pakete, Linux-Schicht.",
+    "pl": "Podstawa systemu: jądro, sterowniki, ZFS/UFS, zapora pf, pakiety, warstwa Linux.",
+    "ja": "システムの基盤:カーネル、ドライバ、ZFS/UFS、pfファイアウォール、パッケージ、Linux層。",
+    "en": "System base: kernel, drivers, ZFS/UFS, pf firewall, packages, Linux layer."
+   }
+  },
+  {
+   "nom": "4.4BSD-Lite",
+   "statut": "integre",
+   "texte": {
+    "fr": "Ancêtre commun de FreeBSD, NetBSD et OpenBSD : système de fichiers UFS, sockets et outils BSD présents dans pouOS.",
+    "ptbr": "Ancestral comum de FreeBSD, NetBSD e OpenBSD: sistema de arquivos UFS, sockets e ferramentas BSD presentes no pouOS.",
+    "pt": "Ancestral comum de FreeBSD, NetBSD e OpenBSD: sistema de ficheiros UFS, sockets e ferramentas BSD presentes no pouOS.",
+    "es": "Ancestro común de FreeBSD, NetBSD y OpenBSD: sistema de archivos UFS, sockets y herramientas BSD presentes en pouOS.",
+    "it": "Antenato comune di FreeBSD, NetBSD e OpenBSD: file system UFS, socket e strumenti BSD presenti in pouOS.",
+    "de": "Gemeinsamer Vorfahre von FreeBSD, NetBSD und OpenBSD: UFS-Dateisystem, Sockets und BSD-Werkzeuge in pouOS.",
+    "pl": "Wspólny przodek FreeBSD, NetBSD i OpenBSD: system plików UFS, gniazda i narzędzia BSD w pouOS.",
+    "ja": "FreeBSD・NetBSD・OpenBSD の共通の祖先。UFS、ソケット、BSDツールが pouOS に含まれます。",
+    "en": "Common ancestor of FreeBSD, NetBSD and OpenBSD: UFS file system, sockets and BSD tools found in pouOS."
+   }
+  },
+  {
+   "nom": "OpenBSD",
+   "statut": "integre",
+   "texte": {
+    "fr": "pf (pare-feu), doas (droits administrateur), OpenSSH et le client DHCP viennent d'OpenBSD et sont dans pouOS.",
+    "ptbr": "pf (firewall), doas (privilégios de administrador), OpenSSH e o cliente DHCP vêm do OpenBSD e estão no pouOS.",
+    "pt": "pf (firewall), doas (privilégios de administrador), OpenSSH e o cliente DHCP vêm do OpenBSD e estão no pouOS.",
+    "es": "pf (cortafuegos), doas (privilegios de administrador), OpenSSH y el cliente DHCP vienen de OpenBSD y están en pouOS.",
+    "it": "pf (firewall), doas (privilegi amministrativi), OpenSSH e il client DHCP vengono da OpenBSD e sono in pouOS.",
+    "de": "pf (Firewall), doas (Administratorrechte), OpenSSH und der DHCP-Client stammen von OpenBSD und sind in pouOS.",
+    "pl": "pf (zapora), doas (uprawnienia administratora), OpenSSH i klient DHCP pochodzą z OpenBSD i są w pouOS.",
+    "ja": "pf(ファイアウォール)、doas(管理者権限)、OpenSSH、DHCPクライアントは OpenBSD 由来で pouOS に含まれます。",
+    "en": "pf (firewall), doas (admin rights), OpenSSH and the DHCP client come from OpenBSD and ship in pouOS."
+   }
+  },
+  {
+   "nom": "NetBSD",
+   "statut": "partiel",
+   "texte": {
+    "fr": "Bibliothèques héritées via FreeBSD (ex. libedit). Le portage de pilotes NetBSD/OpenBSD (Wi-Fi Broadcom…) est prévu mais PAS encore livré.",
+    "ptbr": "Bibliotecas herdadas via FreeBSD (ex.: libedit). O porte de drivers NetBSD/OpenBSD (Wi-Fi Broadcom…) está planejado, mas AINDA NÃO foi entregue.",
+    "pt": "Bibliotecas herdadas via FreeBSD (ex.: libedit). A portabilidade de drivers NetBSD/OpenBSD (Wi-Fi Broadcom…) está prevista, mas AINDA NÃO foi entregue.",
+    "es": "Bibliotecas heredadas vía FreeBSD (p. ej., libedit). El port de controladores NetBSD/OpenBSD (Wi-Fi Broadcom…) está previsto pero AÚN NO entregado.",
+    "it": "Librerie ereditate tramite FreeBSD (es. libedit). Il porting di driver NetBSD/OpenBSD (Wi-Fi Broadcom…) è previsto ma NON ancora consegnato.",
+    "de": "Bibliotheken über FreeBSD geerbt (z. B. libedit). Die Portierung von NetBSD/OpenBSD-Treibern (Broadcom-WLAN …) ist geplant, aber NOCH NICHT geliefert.",
+    "pl": "Biblioteki odziedziczone przez FreeBSD (np. libedit). Port sterowników NetBSD/OpenBSD (Wi-Fi Broadcom…) jest planowany, ale JESZCZE NIE dostarczony.",
+    "ja": "FreeBSD経由で受け継いだライブラリ(例:libedit)。NetBSD/OpenBSDドライバ(Broadcom Wi-Fi等)の移植は計画中で、まだ提供していません。",
+    "en": "Libraries inherited via FreeBSD (e.g. libedit). Porting NetBSD/OpenBSD drivers (Broadcom Wi-Fi…) is planned but NOT delivered yet."
+   }
+  },
+  {
+   "nom": "NeXTSTEP",
+   "statut": "inspiration",
+   "texte": {
+    "fr": "Inspire la structure des paquets (.app / .bundle avec Contents/) et le Dock. Aucun code NeXTSTEP n'est inclus.",
+    "ptbr": "Inspira a estrutura de pacotes (.app / .bundle com Contents/) e o Dock. Nenhum código do NeXTSTEP está incluído.",
+    "pt": "Inspira a estrutura de pacotes (.app / .bundle com Contents/) e o Dock. Nenhum código do NeXTSTEP está incluído.",
+    "es": "Inspira la estructura de paquetes (.app / .bundle con Contents/) y el Dock. No se incluye código de NeXTSTEP.",
+    "it": "Ispira la struttura dei pacchetti (.app / .bundle con Contents/) e il Dock. Nessun codice NeXTSTEP è incluso.",
+    "de": "Inspiriert die Paketstruktur (.app / .bundle mit Contents/) und das Dock. Kein NeXTSTEP-Code enthalten.",
+    "pl": "Inspiruje strukturę pakietów (.app / .bundle z Contents/) i Dock. Nie zawiera kodu NeXTSTEP.",
+    "ja": "パッケージ構造(Contents/ を持つ .app / .bundle)とDockの着想元。NeXTSTEPのコードは含みません。",
+    "en": "Inspires the package structure (.app / .bundle with Contents/) and the Dock. No NeXTSTEP code is included."
+   }
+  },
+  {
+   "nom": "Mach",
+   "statut": "non",
+   "texte": {
+    "fr": "pouOS garde le noyau FreeBSD : il n'y a pas de micro-noyau Mach. Les mêmes besoins sont couverts par les modules du noyau FreeBSD.",
+    "ptbr": "O pouOS mantém o kernel FreeBSD: não há microkernel Mach. As mesmas necessidades são cobertas pelos módulos do kernel FreeBSD.",
+    "pt": "O pouOS mantém o núcleo FreeBSD: não há micronúcleo Mach. As mesmas necessidades são cobertas pelos módulos do núcleo FreeBSD.",
+    "es": "pouOS mantiene el núcleo FreeBSD: no hay micronúcleo Mach. Las mismas necesidades las cubren los módulos del núcleo FreeBSD.",
+    "it": "pouOS mantiene il kernel FreeBSD: non c'è un microkernel Mach. Le stesse esigenze sono coperte dai moduli del kernel FreeBSD.",
+    "de": "pouOS behält den FreeBSD-Kernel: es gibt keinen Mach-Mikrokernel. Dieselben Aufgaben übernehmen FreeBSD-Kernelmodule.",
+    "pl": "pouOS zachowuje jądro FreeBSD: nie ma mikrojądra Mach. Te same potrzeby pokrywają moduły jądra FreeBSD.",
+    "ja": "pouOS は FreeBSD カーネルを使用し、Mach マイクロカーネルはありません。同じ役割は FreeBSD のカーネルモジュールが担います。",
+    "en": "pouOS keeps the FreeBSD kernel: there is no Mach microkernel. The same needs are covered by FreeBSD kernel modules."
+   }
+  },
+  {
+   "nom": "Rhapsody",
+   "statut": "inspiration",
+   "texte": {
+    "fr": "Inspire la passerelle entre systèmes : la couche Canivete fait tourner des programmes d'autres systèmes. Aucun code Rhapsody n'est inclus.",
+    "ptbr": "Inspira a ponte entre sistemas: a camada Canivete executa programas de outros sistemas. Nenhum código do Rhapsody está incluído.",
+    "pt": "Inspira a ponte entre sistemas: a camada Canivete executa programas de outros sistemas. Nenhum código do Rhapsody está incluído.",
+    "es": "Inspira el puente entre sistemas: la capa Canivete ejecuta programas de otros sistemas. No se incluye código de Rhapsody.",
+    "it": "Ispira il ponte tra sistemi: il livello Canivete esegue programmi di altri sistemi. Nessun codice Rhapsody è incluso.",
+    "de": "Inspiriert die Brücke zwischen Systemen: die Canivete-Schicht führt Programme anderer Systeme aus. Kein Rhapsody-Code enthalten.",
+    "pl": "Inspiruje most między systemami: warstwa Canivete uruchamia programy innych systemów. Nie zawiera kodu Rhapsody.",
+    "ja": "システム間の橋渡しの着想元。Canivete層が他のシステムのプログラムを実行します。Rhapsodyのコードは含みません。",
+    "en": "Inspires the bridge between systems: the Canivete layer runs programs from other systems. No Rhapsody code is included."
+   }
+  },
+  {
+   "nom": "Darwin",
+   "statut": "inspiration",
+   "texte": {
+    "fr": "Inspire les pilotes en paquets .kext avec Info.plist (54 pilotes en 10 familles .bundle). Aucun code Darwin n'est inclus.",
+    "ptbr": "Inspira os drivers em pacotes .kext com Info.plist (54 drivers em 10 famílias .bundle). Nenhum código do Darwin está incluído.",
+    "pt": "Inspira os drivers em pacotes .kext com Info.plist (54 drivers em 10 famílias .bundle). Nenhum código do Darwin está incluído.",
+    "es": "Inspira los controladores en paquetes .kext con Info.plist (54 controladores en 10 familias .bundle). No se incluye código de Darwin.",
+    "it": "Ispira i driver in pacchetti .kext con Info.plist (54 driver in 10 famiglie .bundle). Nessun codice Darwin è incluso.",
+    "de": "Inspiriert die Treiber als .kext-Pakete mit Info.plist (54 Treiber in 10 .bundle-Familien). Kein Darwin-Code enthalten.",
+    "pl": "Inspiruje sterowniki w pakietach .kext z Info.plist (54 sterowniki w 10 rodzinach .bundle). Nie zawiera kodu Darwin.",
+    "ja": "Info.plist 付き .kext パッケージ形式のドライバ(10 の .bundle ファミリーに 54 個)の着想元。Darwinのコードは含みません。",
+    "en": "Inspires drivers packaged as .kext with Info.plist (54 drivers in 10 .bundle families). No Darwin code is included."
+   }
+  }
+ ],
+ "titre": {
+  "fr": "Lignée BSD et mélange de systèmes",
+  "ptbr": "Linhagem BSD e mistura de sistemas",
+  "pt": "Linhagem BSD e mistura de sistemas",
+  "es": "Linaje BSD y mezcla de sistemas",
+  "it": "Discendenza BSD e mix di sistemi",
+  "de": "BSD-Herkunft und Systemmix",
+  "pl": "Rodowód BSD i połączenie systemów",
+  "ja": "BSDの系譜とシステムの融合",
+  "en": "BSD lineage and system mix"
+ },
+ "court": {
+  "fr": "FreeBSD (base) · OpenBSD (pf, doas, SSH) · NetBSD · 4.4BSD-Lite · NeXTSTEP / Rhapsody / Darwin (inspiration)",
+  "ptbr": "FreeBSD (base) · OpenBSD (pf, doas, SSH) · NetBSD · 4.4BSD-Lite · NeXTSTEP / Rhapsody / Darwin (inspiração)",
+  "pt": "FreeBSD (base) · OpenBSD (pf, doas, SSH) · NetBSD · 4.4BSD-Lite · NeXTSTEP / Rhapsody / Darwin (inspiração)",
+  "es": "FreeBSD (base) · OpenBSD (pf, doas, SSH) · NetBSD · 4.4BSD-Lite · NeXTSTEP / Rhapsody / Darwin (inspiración)",
+  "it": "FreeBSD (base) · OpenBSD (pf, doas, SSH) · NetBSD · 4.4BSD-Lite · NeXTSTEP / Rhapsody / Darwin (ispirazione)",
+  "de": "FreeBSD (Basis) · OpenBSD (pf, doas, SSH) · NetBSD · 4.4BSD-Lite · NeXTSTEP / Rhapsody / Darwin (Inspiration)",
+  "pl": "FreeBSD (baza) · OpenBSD (pf, doas, SSH) · NetBSD · 4.4BSD-Lite · NeXTSTEP / Rhapsody / Darwin (inspiracja)",
+  "ja": "FreeBSD(基盤)・OpenBSD(pf、doas、SSH)・NetBSD・4.4BSD-Lite・NeXTSTEP / Rhapsody / Darwin(着想)",
+  "en": "FreeBSD (base) · OpenBSD (pf, doas, SSH) · NetBSD · 4.4BSD-Lite · NeXTSTEP / Rhapsody / Darwin (inspiration)"
+ }
+}

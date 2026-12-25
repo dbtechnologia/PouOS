@@ -1,0 +1,24 @@
+#!/bin/sh
+# pouOS — abre uma imagem de disco do Mac (.dmg) : montada só para leitura e aberta no gerenciador de arquivos.
+#   pou-dmg ARQUIVO.dmg     (duplo clique no arquivo, ou « Abrir com > Imagem de disco Mac »)
+#   pou-dmg --ejetar PASTA
+# darling-dmg (DMG compactado UDZO/UDBZ/ULFO, HFS+ dentro) ; se falhar : dmg2img converte e o volume é montado (HFS+).
+set -u
+f="${1:-}"
+if [ "$f" = "--ejetar" ]; then umount "${2:?}" 2>/dev/null || fusermount -u "$2" 2>/dev/null; rmdir "$2" 2>/dev/null; exit 0; fi
+[ -f "$f" ] || { echo "uso: pou-dmg ARQUIVO.dmg"; exit 2; }
+nome=$(basename "$f" .dmg)
+base="$HOME/Volumes"; mkdir -p "$base"
+p="$base/$nome"; i=1; while mount -p | awk -v p="$p" '$2==p{f=1} END{exit !f}'; do i=$((i + 1)); p="$base/$nome $i"; done
+mkdir -p "$p"
+if darling-dmg "$f" "$p" -o ro >/dev/null 2>&1 && [ -n "$(ls -A "$p" 2>/dev/null)" ]; then
+  :
+else
+  # imagem não compactada ou formato que o darling-dmg não lê : conversão para imagem bruta e montagem HFS+
+  img="${TMPDIR:-/tmp}/pou-dmg-$$.img"
+  dmg2img -s "$f" "$img" >/dev/null 2>&1 || { rmdir "$p"; notify-send -a pouOS -i dialog-error "pouOS" "$nome : imagem não reconhecida" 2>/dev/null; exit 1; }
+  hfsfuse -o ro,allow_other "$img" "$p" >/dev/null 2>&1 || { rmdir "$p"; rm -f "$img"; exit 1; }
+fi
+notify-send -a pouOS -i drive-removable-media "pouOS" "$nome" 2>/dev/null
+xdg-open "$p" >/dev/null 2>&1 &
+exit 0

@@ -1,0 +1,232 @@
+#!/bin/sh
+# pouOS — dossier personnel partagé sur un disque externe (via doas).
+# Le dossier personnel est cloné sur un volume ext2 nommé POUHOME : format lu et écrit par toutes
+# les éditions (32 bits, 64 bits, PowerPC — indépendant de l'ordre des octets), avec les droits Unix.
+# Au démarrage (rc.d/pou_homepartage), le volume est monté sur /var/pouhome et le dossier du compte est
+# monté par-dessus son dossier personnel : mêmes fichiers dans toutes les versions de pouOS.
+#   etat                      JSON : volume trouvé, comptes présents, partage actif
+#   cloner PARTITION          efface PARTITION, la formate en POUHOME et y copie le dossier de l'appelant
+#   copier                    copie le dossier de l'appelant sur le volume POUHOME déjà présent
+#   utiliser [COMPTE_VOLUME]  le compte appelant utilisera ce dossier du volume (au prochain démarrage)
+#   arreter                   ne plus utiliser le dossier partagé (les fichiers restent sur le disque)
+#   demarrer | stopper        (rc.d) montage au démarrage / démontage à l'arrêt
+#   brancher | debrancher     (devd) disque POUHOME branché / retiré à chaud
+# Un SEUL dossier sur le volume ($PT/home), commun aux éditions 32 et 64 bits, quels que soient le nom du compte
+# et son numéro (UID) : cloner ou copier depuis l'une ou l'autre édition fusionne dans ce dossier, sans doublon.
+# Disque absent : le dossier personnel local est utilisé normalement ; ce qui y a été créé ou modifié pendant
+# l'absence est reporté sur le disque à la reconnexion (fichiers plus récents que le dernier débranchement).
+set -u
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin
+VOL=/dev/ext2fs/POUHOME
+PT=/var/pouhome
+CONF=/var/db/pou/home-partage
+NON=/var/db/pou/home-partage-non      # comptes qui ont choisi « Ne plus utiliser » sur ce système
+MARQ=$PT/.pouos-home
+COMMUN=home                           # dossier unique sur le volume
+REPERE=.pouos-home-sync               # repère (dans le dossier local) du dernier débranchement
+QUI=${DOAS_USER:-}
+erreur() { echo "ERREUR $*"; exit 1; }
+home_de() { pw usershow "$1" 2>/dev/null | cut -d: -f9; }
+uid_de() { pw usershow "$1" 2>/dev/null | cut -d: -f3; }
+gid_de() { pw usershow "$1" 2>/dev/null | cut -d: -f4; }
+appelant() {
+  [ -n "$QUI" ] && [ "$QUI" != root ] || erreur "compte appelant inconnu"
+  pw usershow "$QUI" >/dev/null 2>&1 || erreur "compte $QUI inconnu"
+}
+volume_monte() { mount -p | awk -v p="$PT" '$2==p{f=1} END{exit !f}'; }
+monter_volume() {
+  volume_monte && return 0
+  kldload -n ext2fs 2>/dev/null
+  [ -e "$VOL" ] || return 1
+  mkdir -p "$PT"
+  fsck.ext2 -p "$VOL" >/dev/null 2>&1
+  mount -t ext2fs -o noatime "$VOL" "$PT" 2>/dev/null
+}
+# compte local -> dossier sur le volume (config explicite, sinon même nom, sinon, en Live, le compte principal du volume)
+dossier_pour() {
+  l=$1
+  [ -f "$NON" ] && grep -qx "$l" "$NON" && return 0
+  [ -d "$PT/$COMMUN" ] || return 0
+  [ -f "$CONF" ] && awk -v l="$l" '$2==l{f=1} END{exit !f}' "$CONF" && { echo "$COMMUN"; return; }
+  [ -f "$MARQ" ] && grep -q '^auto=oui' "$MARQ" || return 0
+  grep -q "^compte=$l\$" "$MARQ" && { echo "$COMMUN"; return; }
+  # aucun compte local ne porte un nom connu du volume : le premier compte utilisateur (ou « pou » en Live)
+  # reçoit le dossier commun — même dossier en 32 et 64 bits, même si les noms diffèrent
+  for c in $(awk -F= '$1=="compte"{print $2}' "$MARQ"); do pw usershow "$c" >/dev/null 2>&1 && return 0; done
+  if [ -f /etc/diskless ]; then [ "$l" = pou ] && echo "$COMMUN"; return 0; fi
+  p=$(awk -F: '$3>=1000 && $3<60000 && $7!~/nologin/{print $1; exit}' /etc/passwd)
+  [ "$l" = "$p" ] && echo "$COMMUN"
+}
+migrer() {   # ancien format (un dossier par nom de compte) -> dossier commun unique, fusionné sans doublon
+  volume_monte || return 0
+  for c in $( [ -f "$MARQ" ] && awk -F= '$1=="compte"{print $2}' "$MARQ"); do
+    case "$c" in ''|*/*|*..*|"$COMMUN") continue ;; esac
+    [ -d "$PT/$c" ] && [ ! -L "$PT/$c" ] || continue
+    if [ ! -d "$PT/$COMMUN" ]; then mv "$PT/$c" "$PT/$COMMUN"
+    else
+      # fusion : chaque fichier déplacé une seule fois vers le dossier commun (le plus récent l'emporte)
+      rsync -aHX --update --remove-source-files "$PT/$c/" "$PT/$COMMUN/" >/dev/null 2>&1 && \
+        find "$PT/$c" -depth -type d -empty -delete 2>/dev/null
+      [ -d "$PT/$c" ] && mv "$PT/$c" "$PT/.ancien-$c-$(date +%s)"
+    fi
+    ln -sfn "$COMMUN" "$PT/$c"
+  done
+  [ -d "$PT/$COMMUN" ] && chmod 700 "$PT/$COMMUN"
+  return 0
+}
+proprietaire() {   # $1 dossier, $2 uid, $3 gid : réaligne seulement ce qui n'appartient pas déjà au compte
+  find "$1" \( ! -user "$2" -o ! -group "$3" \) -exec chown -h "$2:$3" {} + 2>/dev/null
+}
+reporter_local() {   # $1 dossier local (non recouvert) : ce qui a changé hors disque est reporté sur le volume
+  h=$1; [ -f "$h/$REPERE" ] || return 0
+  ( cd "$h" && find . -newer "$REPERE" \( -type f -o -type l \) ! -path './.cache/*' ! -path './.local/share/Trash/*' \
+      ! -name "$REPERE" -print ) > /tmp/.pou-home-liste.$$ 2>/dev/null
+  [ -s /tmp/.pou-home-liste.$$ ] && rsync -aHX --update --files-from=/tmp/.pou-home-liste.$$ "$h/" "$PT/$COMMUN/" >/dev/null 2>&1
+  rm -f /tmp/.pou-home-liste.$$
+}
+recouvert() { mount -p | awk -v h="$1" '$2==h && $3=="nullfs"{f=1} END{exit !f}'; }
+liberer() {   # démonte tous les dossiers recouverts puis le volume ; marque le moment dans chaque dossier local
+  mount -p | awk -v p="$PT/" '$3=="nullfs" && index($1,p)==1{print $2}' | while read -r h; do
+    umount "$h" 2>/dev/null || umount -f "$h" 2>/dev/null
+    recouvert "$h" || { touch "$h/$REPERE" 2>/dev/null; chown "$(stat -f %u:%g "$h")" "$h/$REPERE" 2>/dev/null; }
+  done
+  volume_monte && { umount "$PT" 2>/dev/null || umount -f "$PT" 2>/dev/null; }
+  return 0
+}
+signaler() {   # $1 compte, $2 branche|retire : notification dans la session graphique ouverte du compte
+  l=$1; u=$(uid_de "$l"); [ -n "$u" ] || return 0
+  pgrep -u "$u" plasmashell >/dev/null 2>&1 || pgrep -u "$u" xfce4-session >/dev/null 2>&1 || return 0
+  case "$(cat /var/db/pou/langue 2>/dev/null || kenv -q pou.lang)" in
+    ptbr) m1="Pasta pessoal do disco externo conectada"; m2="Disco externo removido: pasta pessoal local em uso" ;;
+    pt) m1="Pasta pessoal do disco externo ligada"; m2="Disco externo retirado: pasta pessoal local em uso" ;;
+    es) m1="Carpeta personal del disco externo conectada"; m2="Disco externo retirado: se usa la carpeta personal local" ;;
+    it) m1="Cartella home del disco esterno collegata"; m2="Disco esterno rimosso: in uso la cartella home locale" ;;
+    de) m1="Persönlicher Ordner des externen Laufwerks verbunden"; m2="Externes Laufwerk entfernt: lokaler persönlicher Ordner aktiv" ;;
+    pl) m1="Podłączono folder domowy z dysku zewnętrznego"; m2="Odłączono dysk zewnętrzny: używany jest lokalny folder domowy" ;;
+    ja) m1="外部ディスクのホームフォルダを接続しました"; m2="外部ディスクが取り外されました:ローカルのホームフォルダを使用中" ;;
+    en) m1="Home folder on the external disk connected"; m2="External disk removed: using the local home folder" ;;
+    *) m1="Dossier personnel du disque externe branché"; m2="Disque externe retiré : dossier personnel local utilisé" ;;
+  esac
+  [ "$2" = branche ] && m=$m1 || m=$m2
+  b="unix:path=/var/run/user/$u/bus"
+  [ -S "/var/run/user/$u/bus" ] || b=$(ls /tmp/dbus-* 2>/dev/null | head -1 | sed 's/^/unix:path=/')
+  su -m "$l" -c "DBUS_SESSION_BUS_ADDRESS='$b' DISPLAY=:0 notify-send -a pouOS -i drive-removable-media-usb pouOS '$m'" >/dev/null 2>&1 &
+  return 0
+}
+recouvrir() {   # monte $PT/$v sur le dossier personnel du compte local $l
+  l=$1; v=$2; h=$(home_de "$l"); u=$(uid_de "$l"); g=$(gid_de "$l")
+  [ -n "$h" ] && [ -n "$u" ] || return 1
+  recouvert "$h" && return 0
+  # un seul compte par système utilise le dossier commun (sinon les droits changeraient sans cesse de main)
+  mount -p | awk -v p="$PT/$v" -v h="$h" '$1==p && $3=="nullfs" && $2!=h{print $2}' | while read -r autre; do
+    umount "$autre" 2>/dev/null && { touch "$autre/$REPERE" 2>/dev/null; }
+  done
+  mkdir -p "$h"
+  reporter_local "$h"
+  # même dossier pour des comptes de noms ou de numéros différents (32/64 bits) : propriétaire réaligné
+  proprietaire "$PT/$v" "$u" "$g"
+  mount_nullfs "$PT/$v" "$h"
+}
+noter_compte() {   # $1 = compte sur le volume
+  touch "$MARQ"
+  grep -q "^compte=$1\$" "$MARQ" || echo "compte=$1" >> "$MARQ"
+  grep -q '^auto=' "$MARQ" || echo "auto=oui" >> "$MARQ"
+  grep -q '^format=' "$MARQ" || echo "format=pouOS-home-1" >> "$MARQ"
+}
+copier_home() {   # $1 = compte local appelant : fusion dans le dossier commun (le plus récent l'emporte, aucun doublon)
+  l=$1; h=$(home_de "$l"); [ -d "$h" ] || erreur "dossier personnel introuvable"
+  migrer
+  recouvert "$h" && { noter_compte "$l"; return 0; }   # c'est déjà le dossier commun : rien à copier
+  mkdir -p "$PT/$COMMUN"
+  rsync -aHX --update --numeric-ids --exclude=.cache/ --exclude=.local/share/Trash/ --exclude="$REPERE" "$h/" "$PT/$COMMUN/" >/dev/null 2>&1
+  r=$?; [ $r = 0 ] || [ $r = 23 ] || [ $r = 24 ] || erreur "copie interrompue ($r)"
+  proprietaire "$PT/$COMMUN" "$(uid_de "$l")" "$(gid_de "$l")"; chmod 700 "$PT/$COMMUN"
+  noter_compte "$l"
+}
+appliquer() {   # $1 compte local : le dossier commun est utilisé tout de suite (sans attendre le redémarrage)
+  v=$(dossier_pour "$1"); [ -n "$v" ] && recouvrir "$1" "$v"
+  return 0
+}
+configurer() {   # $1 = compte sur le volume, $2 = compte local
+  mkdir -p "$(dirname "$CONF")"; touch "$CONF"
+  [ -f "$NON" ] && { grep -vx "$2" "$NON" > "$NON.n"; mv "$NON.n" "$NON"; }
+  grep -v " $2\$" "$CONF" > "$CONF.n" 2>/dev/null; echo "$1 $2" >> "$CONF.n"; mv "$CONF.n" "$CONF"
+}
+
+case "${1:-}" in
+etat)
+  monter_volume >/dev/null 2>&1
+  migrer
+  comptes=""; [ -f "$MARQ" ] && comptes=$(awk -F= '$1=="compte"{printf "%s\"%s\"", s, $2; s=","}' "$MARQ")
+  actif=""; [ -n "$QUI" ] && h=$(home_de "$QUI") && \
+    mount -p | awk -v h="$h" -v p="$PT/" '$2==h && $3=="nullfs" && index($1,p)==1{f=1} END{exit !f}' && actif=oui
+  prevu=""; [ -n "$QUI" ] && [ -n "$(dossier_pour "$QUI" 2>/dev/null)" ] && prevu=oui
+  libre=0; total=0; volume_monte && { libre=$(df -k "$PT" | awk 'NR==2{print $4*1024}'); total=$(df -k "$PT" | awk 'NR==2{print $2*1024}'); }
+  printf '{"volume": %s, "monte": %s, "comptes": [%s], "actif": %s, "prevu": %s, "libre": %s, "total": %s}\n' \
+    "$({ [ -e "$VOL" ] || volume_monte; } && echo true || echo false)" "$(volume_monte && echo true || echo false)" "$comptes" \
+    "$([ -n "$actif" ] && echo true || echo false)" "$([ -n "$prevu" ] && echo true || echo false)" "$libre" "$total" ;;
+cloner)
+  appelant
+  d=${2:-}; d=${d#/dev/}
+  case "$d" in ''|*/*|*..*) erreur "partition invalide" ;; esac
+  [ -c "/dev/$d" ] || erreur "partition introuvable"
+  # partition déjà POUHOME (clone fait depuis l'autre édition) : fusion, jamais d'effacement
+  if [ "$(fstyp -l "/dev/$d" 2>/dev/null)" = "ext2fs POUHOME" ]; then
+    kldload -n ext2fs 2>/dev/null; mkdir -p "$PT"
+    monter_volume || volume_monte || mount -t ext2fs -o noatime "/dev/$d" "$PT" || erreur "montage impossible"
+    copier_home "$QUI"; configurer "$COMMUN" "$QUI"; appliquer "$QUI"; echo "ok"; exit 0
+  fi
+  rac=$(/usr/local/libexec/pou-stockage racine 2>/dev/null)
+  case "$d" in "$rac"|"$rac"[ps][0-9]*) erreur "c'est le disque du système" ;; esac
+  for m in $(mount -p | awk -v d="/dev/$d" 'index($1,d)==1{print $2}'); do umount "$m" 2>/dev/null || umount -f "$m"; done
+  volume_monte && { umount "$PT" 2>/dev/null || erreur "volume POUHOME occupé"; }
+  mke2fs -q -F -t ext2 -L POUHOME -m 0 -b 4096 -I 256 "/dev/$d" >/dev/null 2>&1 || erreur "formatage impossible"
+  kldload -n ext2fs 2>/dev/null; mkdir -p "$PT"
+  # montage par l'étiquette (comme au démarrage) : monter la partition brute ferait disparaître l'étiquette
+  i=0; while [ ! -e "$VOL" ] && [ $i -lt 10 ]; do sleep 1; true > "/dev/$d" 2>/dev/null; i=$((i + 1)); done
+  if [ -e "$VOL" ]; then mount -t ext2fs -o noatime "$VOL" "$PT" || erreur "montage impossible"
+  else mount -t ext2fs -o noatime "/dev/$d" "$PT" || erreur "montage impossible"; fi
+  chmod 755 "$PT"
+  copier_home "$QUI"
+  configurer "$COMMUN" "$QUI"
+  appliquer "$QUI"
+  echo "ok" ;;
+copier)
+  appelant; monter_volume || erreur "aucun volume POUHOME"
+  copier_home "$QUI"; configurer "$COMMUN" "$QUI"; appliquer "$QUI"; echo "ok" ;;
+utiliser)
+  appelant; monter_volume || erreur "aucun volume POUHOME"
+  v=${2:-$QUI}; case "$v" in ''|*/*|*..*) erreur "nom invalide" ;; esac
+  migrer; [ -d "$PT/$COMMUN" ] || erreur "dossier absent du volume"
+  configurer "$COMMUN" "$QUI"; noter_compte "$QUI"; appliquer "$QUI"; echo "ok" ;;
+arreter)
+  appelant
+  [ -f "$CONF" ] && { grep -v " $QUI\$" "$CONF" > "$CONF.n"; mv "$CONF.n" "$CONF"; }
+  mkdir -p "$(dirname "$NON")"; touch "$NON"; grep -qx "$QUI" "$NON" || echo "$QUI" >> "$NON"
+  echo "ok" ;;
+demarrer|brancher)
+  monter_volume || exit 0
+  migrer
+  # dernier compte configuré sur ce système en premier ; un seul compte reçoit le dossier commun
+  for l in $( { [ -f "$CONF" ] && awk '{print $2}' "$CONF" | sed -n '1!G;h;$p'; awk -F: '$3>=1000 && $3<60000 && $7!~/nologin/{print $1}' /etc/passwd; } | awk '!vu[$0]++'); do
+    pw usershow "$l" >/dev/null 2>&1 || continue
+    h=$(home_de "$l"); deja=0; [ -n "$h" ] && recouvert "$h" && deja=1
+    v=$(dossier_pour "$l"); [ -n "$v" ] || continue
+    recouvrir "$l" "$v" && echo "pouOS : dossier personnel partagé pour $l" && \
+      { [ "$1" = brancher ] && [ $deja = 0 ] && signaler "$l" branche; break; }
+  done
+  exit 0 ;;
+stopper)
+  liberer
+  exit 0 ;;
+debrancher)
+  # disque retiré à chaud : retour immédiat au dossier local (le système continue normalement)
+  # (l'étiquette disparaît aussi quand la partition est ouverte directement : si le disque est toujours là, rien à faire)
+  src=$(mount -p | awk -v p="$PT" '$2==p{print $1}')
+  [ -n "$src" ] && [ -e "$src" ] && exit 0
+  touches=$(mount -p | awk -v p="$PT/" '$3=="nullfs" && index($1,p)==1{print $2}')
+  liberer
+  for h in $touches; do l=$(awk -F: -v h="$h" '$6==h{print $1; exit}' /etc/passwd); [ -n "$l" ] && signaler "$l" retire; done
+  exit 0 ;;
+*) echo "usage : pou-home-aide etat|cloner PARTITION|copier|utiliser [COMPTE]|arreter|demarrer|stopper|brancher|debrancher"; exit 2 ;;
+esac

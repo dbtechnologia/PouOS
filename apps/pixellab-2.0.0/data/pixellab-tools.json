@@ -1,0 +1,205 @@
+{
+ "name": "PixelLab",
+ "version": "2.0.0",
+ "description": "Ferramentas de imagem do PixelLab (offline).",
+ "tools": [
+  {
+   "type": "function",
+   "function": {
+    "name": "remove_background",
+    "description": "Remove o fundo da imagem deixando só o objeto principal (PNG transparente).",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "quality": {
+       "type": "string",
+       "enum": [
+        "auto",
+        "fast",
+        "max"
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "remove_text",
+    "description": "Remove textos e logomarcas da imagem e preenche o espaço de forma natural.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "sensitivity": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 100
+      },
+      "logos": {
+       "type": "boolean"
+      }
+     }
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "enhance",
+    "description": "Aprimora automaticamente luz, cor e nitidez.",
+    "parameters": {
+     "type": "object",
+     "properties": {}
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "upscale",
+    "description": "Amplia a imagem com super resolução por IA.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "factor": {
+       "type": "integer",
+       "enum": [
+        2,
+        4
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "denoise",
+    "description": "Reduz ruído/granulado.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "strength": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 100
+      }
+     }
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "effect",
+    "description": "Aplica um efeito (ex.: watercolor, sketch, oil, blur, lens, cartoon, neon).",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string"
+      },
+      "params": {
+       "type": "object"
+      }
+     },
+     "required": [
+      "id"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "look",
+    "description": "Aplica um look de cor (ex.: Cinema, Vívido, P&B clássico, Vintage).",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "name": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "name"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "vectorize",
+    "description": "Converte a imagem em vetor SVG.",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "mode": {
+       "type": "string",
+       "enum": [
+        "color",
+        "poster",
+        "bw"
+       ]
+      },
+      "colors": {
+       "type": "integer"
+      },
+      "detail": {
+       "type": "integer"
+      }
+     }
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "command",
+    "description": "Executa um pedido em linguagem natural (ex.: 'deixe mais quente e com mais contraste').",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "text"
+     ]
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "generate",
+    "description": "Cria uma imagem a partir de uma descrição (motor local offline).",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "prompt": {
+       "type": "string"
+      },
+      "style": {
+       "type": "string"
+      },
+      "width": {
+       "type": "integer"
+      },
+      "height": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "prompt"
+     ]
+    }
+   }
+  }
+ ],
+ "cli": "pixellab --cli <comando> arquivo"
+}

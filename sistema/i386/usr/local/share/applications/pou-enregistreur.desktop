@@ -1,0 +1,26 @@
+[Desktop Entry]
+Type=Application
+Exec=/usr/local/bin/pou-enregistreur
+Icon=media-record
+Terminal=false
+Categories=AudioVideo;Video;Recorder;Utility;
+Keywords=screen;record;capture;video;mov;
+Name=Enregistrement de l'écran
+Name[fr]=Enregistrement de l'écran
+Name[pt_BR]=Gravação de Tela
+Name[pt]=Gravação do ecrã
+Name[es]=Grabación de pantalla
+Name[it]=Registrazione schermo
+Name[de]=Bildschirmaufnahme
+Name[pl]=Nagrywanie ekranu
+Name[ja]=画面収録
+Name[en]=Screen Recording
+Comment=Enregistrer l'écran avec le son (.mov)
+Comment[pt_BR]=Gravar a tela com áudio (.mov)
+Comment[pt]=Gravar o ecrã com áudio (.mov)
+Comment[es]=Grabar la pantalla con audio (.mov)
+Comment[it]=Registra lo schermo con l'audio (.mov)
+Comment[de]=Bildschirm mit Ton aufnehmen (.mov)
+Comment[pl]=Nagrywaj ekran z dźwiękiem (.mov)
+Comment[ja]=画面を音声付きで収録(.mov)
+Comment[en]=Record the screen with audio (.mov)

@@ -1,0 +1,93 @@
+#!/usr/local/bin/python3.12
+"""pouOS — « Forcer à quitter les applications » (comme Cmd+Option+Échap sur Mac).
+Liste les fenêtres ouvertes (X11 : _NET_CLIENT_LIST) et termine l'application choisie.
+"""
+import os, re, signal, subprocess, sys, time
+from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWidgets import (QApplication, QDialog, QVBoxLayout, QLabel, QListWidget,
+                             QListWidgetItem, QPushButton, QHBoxLayout)
+
+
+def sh(*c):
+    try:
+        return subprocess.run(c, capture_output=True, text=True, timeout=3).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+l = os.environ.get("LANG", "fr"); l = "ptbr" if l.startswith("pt_BR") else l[:2]
+T = {
+ "fr": ("Forcer à quitter les applications", "Si une application ne répond plus, sélectionnez-la puis cliquez sur Forcer à quitter.", "Forcer à quitter"),
+ "ptbr": ("Forçar Encerrar Aplicativos", "Se um aplicativo não responder, selecione-o e clique em Forçar Encerrar.", "Forçar Encerrar"),
+ "pt": ("Forçar fecho de aplicações", "Se uma aplicação não responder, selecione-a e clique em Forçar fecho.", "Forçar fecho"),
+ "es": ("Forzar salida de aplicaciones", "Si una aplicación no responde, selecciónela y haga clic en Forzar salida.", "Forzar salida"),
+ "it": ("Uscita forzata dalle applicazioni", "Se un'app non risponde, selezionala e fai clic su Uscita forzata.", "Uscita forzata"),
+ "de": ("Programme sofort beenden", "Wenn ein Programm nicht reagiert, wählen Sie es aus und klicken Sie auf Sofort beenden.", "Sofort beenden"),
+ "pl": ("Wymuś zakończenie aplikacji", "Jeśli aplikacja nie odpowiada, zaznacz ją i kliknij Wymuś zakończenie.", "Wymuś zakończenie"),
+ "ja": ("アプリケーションの強制終了", "応答しないアプリを選択して「強制終了」をクリックしてください。", "強制終了"),
+ "en": ("Force Quit Applications", "If an app doesn't respond, select it and click Force Quit.", "Force Quit"),
+}
+L = T.get(l, T["en"])
+CACHES = {"plasmashell", "kwin_x11", "pou-forcer", "xembedsniproxy", "krunner"}
+
+
+def fenetres():
+    ids = re.findall(r"0x[0-9a-f]+", sh("xprop", "-root", "_NET_CLIENT_LIST"))
+    apps = {}
+    for w in ids:
+        p = sh("xprop", "-id", w, "_NET_WM_PID", "WM_CLASS", "_NET_WM_NAME", "_NET_WM_WINDOW_TYPE")
+        pid = re.search(r"_NET_WM_PID\(CARDINAL\) = (\d+)", p)
+        cls = re.search(r'WM_CLASS\(STRING\) = "[^"]*", "([^"]*)"', p)
+        if not pid or "_NET_WM_WINDOW_TYPE_NORMAL" not in p and "_NET_WM_WINDOW_TYPE" in p:
+            continue
+        pid = int(pid.group(1))
+        nom = cls.group(1) if cls else str(pid)
+        exe = sh("ps", "-o", "comm=", "-p", str(pid)).strip()
+        if exe in CACHES or pid == os.getpid():
+            continue
+        apps.setdefault(pid, (nom, exe))
+    return apps
+
+
+app = QApplication(sys.argv)
+app.setDesktopFileName("pou-forcer")
+app.setWindowIcon(QIcon("/usr/local/share/pou/pou-logo-couleur.png") if "pou-forcer" == "pou-apropos" else QIcon.fromTheme("pou-forcer", QIcon("/usr/local/share/pou/pou-logo-couleur.png")))
+d = QDialog(); d.setWindowTitle(L[0]); d.resize(420, 380)
+v = QVBoxLayout(d)
+t = QLabel(L[1]); t.setWordWrap(True); v.addWidget(t)
+liste = QListWidget(); v.addWidget(liste)
+h = QHBoxLayout(); h.addStretch(); b = QPushButton(L[2]); h.addWidget(b); v.addLayout(h)
+
+
+def remplir():
+    sel = liste.currentItem().data(Qt.ItemDataRole.UserRole) if liste.currentItem() else None
+    liste.clear()
+    for pid, (nom, exe) in sorted(fenetres().items(), key=lambda x: x[1][0].lower()):
+        it = QListWidgetItem(QIcon.fromTheme(exe, QIcon.fromTheme(nom.lower(), QIcon.fromTheme("application-x-executable"))), nom)
+        it.setData(Qt.ItemDataRole.UserRole, pid)
+        liste.addItem(it)
+        if pid == sel:
+            liste.setCurrentItem(it)
+
+
+def forcer():
+    it = liste.currentItem()
+    if not it:
+        return
+    pid = it.data(Qt.ItemDataRole.UserRole)
+    try:
+        os.kill(pid, signal.SIGTERM)
+        time.sleep(1.5)
+        os.kill(pid, 0)
+        os.kill(pid, signal.SIGKILL)
+    except OSError:
+        pass
+    remplir()
+
+
+b.clicked.connect(forcer)
+liste.itemDoubleClicked.connect(lambda _: forcer())
+remplir()
+tm = QTimer(); tm.timeout.connect(remplir); tm.start(3000)
+d.exec()

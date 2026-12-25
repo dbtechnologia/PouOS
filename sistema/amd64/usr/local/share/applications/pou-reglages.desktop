@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Exec=pou-reglages
+Icon=preferences-system
+Terminal=false
+Categories=Settings;System;
+StartupWMClass=pou-reglages
+Name=System Settings
+Name[fr]=Réglages Système
+Name[pt_BR]=Ajustes do Sistema
+Name[pt]=Ajustes do Sistema
+Name[es]=Ajustes del Sistema
+Name[it]=Impostazioni di Sistema
+Name[de]=Systemeinstellungen
+Name[pl]=Ustawienia systemowe
+Name[ja]=システム設定
+Comment=Wi-Fi, Bluetooth, network, sound, displays, keyboard…
+Comment[fr]=Wi-Fi, Bluetooth, réseau, son, écrans, clavier…
+Comment[pt_BR]=Wi-Fi, Bluetooth, rede, som, telas, teclado…
+Keywords=settings;preferences;wifi;bluetooth;network;sound;réglages;ajustes;configuração;
+X-KDE-StartupNotify=true

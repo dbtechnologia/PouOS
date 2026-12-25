@@ -1,0 +1,37 @@
+#!/bin/sh
+# pouOS Live : applique une langue à tout le système en marche (utilisateur « pou »).
+# Usage : pou-langue-appliquer <fr|ptbr|pt|es|it|de|pl|ja|en>
+# Même effet que le choix de langue du menu de démarrage (rc.d/pou_mode) :
+# classe de connexion (LANG, LC_*), clavier console et X11, fuseau horaire.
+# La session est ensuite rouverte par l'appelant pour que tout passe dans la nouvelle langue.
+# Live : utilisateur « pou », fuseau horaire adapté à la langue (comme le menu de démarrage).
+# Système installé : l'utilisateur qui demande (DOAS_USER), le fuseau horaire choisi à l'installation est conservé.
+lang="$1"
+if [ -f /etc/diskless ]; then cible=pou; vivant=oui; else cible="${DOAS_USER:-}"; vivant=non; fi
+[ -n "$cible" ] && id "$cible" >/dev/null 2>&1 || exit 2
+case "$lang" in
+fr)   cls=pou_fr;   kbd=fr.kbd; xkb=fr; tz=Europe/Paris ;;
+ptbr) cls=pou_ptbr; kbd=br.kbd; xkb=br; tz=America/Sao_Paulo ;;
+pt)   cls=pou_pt;   kbd=pt.kbd; xkb=pt; tz=Europe/Lisbon ;;
+it)   cls=pou_it;   kbd=it.kbd; xkb=it; tz=Europe/Rome ;;
+es)   cls=pou_es;   kbd=es.kbd; xkb=es; tz=Europe/Madrid ;;
+pl)   cls=pou_pl;   kbd=pl.kbd; xkb=pl; tz=Europe/Warsaw ;;
+de)   cls=pou_de;   kbd=de.kbd; xkb=de; tz=Europe/Berlin ;;
+ja)   cls=pou_ja;   kbd=jp.kbd; xkb=jp; tz=Asia/Tokyo ;;
+en)   cls=pou_en;   kbd=us.kbd; xkb=us; tz=UTC ;;
+*)    exit 2 ;;
+esac
+sed -i '' -E "s/^(${cible}:[^:]*:[^:]*:[^:]*:)[^:]*:/\1${cls}:/" /etc/master.passwd
+/usr/sbin/pwd_mkdb -p /etc/master.passwd >/dev/null 2>&1
+mkdir -p /etc/rc.conf.d
+echo "keymap=\"$kbd\"" > /etc/rc.conf.d/syscons
+kbdcontrol -l "$kbd" < /dev/ttyv0 >/dev/null 2>&1
+mkdir -p /etc/X11/xorg.conf.d
+printf 'Section "InputClass"\n  Identifier "pouOS clavier"\n  MatchIsKeyboard "on"\n  Option "XkbLayout" "%s"\nEndSection\n' \
+    "$xkb" > /etc/X11/xorg.conf.d/10-pou-clavier.conf
+echo "$lang" > /var/run/pou-langue
+kenv "pou.lang=$lang" >/dev/null 2>&1       # l'assistant se rouvre dans cette langue
+[ "$vivant" = oui ] && [ -f "/usr/share/zoneinfo/$tz" ] && ln -sf "/usr/share/zoneinfo/$tz" /etc/localtime && echo "$tz" > /var/db/zoneinfo
+# Anciens réglages de langue de la session : on laisse la classe de connexion décider
+# (pou-langue écrit ensuite les réglages de session de l'utilisateur)
+exit 0

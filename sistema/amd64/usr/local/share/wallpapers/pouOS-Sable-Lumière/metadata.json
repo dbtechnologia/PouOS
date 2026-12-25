@@ -1,0 +1,12 @@
+{
+ "KPlugin": {
+  "Id": "pouOS-Sable-Lumière",
+  "Name": "Sable Lumière",
+  "Authors": [
+   {
+    "Name": "Projet pouOS"
+   }
+  ],
+  "License": "CC0-1.0"
+ }
+}

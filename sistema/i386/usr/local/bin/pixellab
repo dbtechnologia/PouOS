@@ -1,0 +1,53 @@
+#!/bin/sh
+# Lançador do PixelLab — funciona no Debian, Ubuntu e FreeBSD (i386 e x86_64).
+# Procura a pasta do programa e um interpretador Python 3 disponível.
+
+self="$0"
+if command -v readlink >/dev/null 2>&1; then
+    r=$(readlink -f "$0" 2>/dev/null) && [ -n "$r" ] && self="$r"
+fi
+here=$(cd "$(dirname "$self")" && pwd)
+
+appdir=""
+for d in "$PIXELLAB_HOME" "$here/.." "$here/../share/pixellab" /usr/share/pixellab /usr/local/share/pixellab; do
+    if [ -n "$d" ] && [ -f "$d/pixellab/__init__.py" ]; then
+        appdir=$(cd "$d" && pwd)
+        break
+    fi
+done
+if [ -z "$appdir" ]; then
+    echo "PixelLab: não encontrei os arquivos do programa." >&2
+    exit 1
+fi
+
+# escolhe o primeiro Python 3 que tenha PyQt5, numpy e Pillow (útil quando há
+# várias versões instaladas, comum no FreeBSD); senão, o primeiro encontrado
+py=""
+first=""
+# pouOS: escolha instantânea pelo interpretador do sistema que já tem PyQt5, numpy e Pillow (só testes de pasta,
+# sem abrir um Python extra a cada início); a busca completa abaixo continua valendo para os demais sistemas
+[ -n "$PIXELLAB_PYTHON" ] && command -v "$PIXELLAB_PYTHON" >/dev/null 2>&1 && py="$PIXELLAB_PYTHON"
+if [ -z "$py" ]; then
+    for v in 3.12 3.11 3.13; do
+        sp=/usr/local/lib/python$v/site-packages
+        if [ -x /usr/local/bin/python$v ] && [ -d $sp/PyQt5 ] && [ -d $sp/numpy ] && [ -d $sp/PIL ]; then
+            py=/usr/local/bin/python$v; break
+        fi
+    done
+fi
+[ -n "$py" ] || for p in python3 python3.14 python3.13 python3.12 python3.11 python3.10 python3.9 python3.8 python3.7 python3.6; do
+    command -v "$p" >/dev/null 2>&1 || continue
+    [ -z "$first" ] && first="$p"
+    if "$p" -c "import PyQt5.QtWidgets, numpy, PIL" >/dev/null 2>&1; then py="$p"; break; fi
+done
+[ -z "$py" ] && py="$first"
+if [ -z "$py" ]; then
+    echo "PixelLab: Python 3 não encontrado." >&2
+    echo "  Debian/Ubuntu: sudo apt install python3" >&2
+    echo "  FreeBSD:       sudo pkg install python3" >&2
+    exit 1
+fi
+
+PYTHONPATH="$appdir${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH
+exec "$py" -m pixellab "$@"

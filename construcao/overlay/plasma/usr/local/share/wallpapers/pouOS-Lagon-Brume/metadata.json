@@ -1,0 +1,12 @@
+{
+ "KPlugin": {
+  "Id": "pouOS-Lagon-Brume",
+  "Name": "Lagon Brume",
+  "Authors": [
+   {
+    "Name": "Projet pouOS"
+   }
+  ],
+  "License": "CC0-1.0"
+ }
+}

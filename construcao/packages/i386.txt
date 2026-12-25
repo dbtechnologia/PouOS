@@ -1,0 +1,11 @@
+# Édition pouOS Légère (i386, FreeBSD 14) : bureau Xfce léger avec dock Plank.
+xfce
+xfce4-whiskermenu-plugin
+xfce4-pulseaudio-plugin
+plank
+lightdm
+lightdm-gtk-greeter
+mousepad
+ristretto
+thunar-archive-plugin
+xf86-video-vesa

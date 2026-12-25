@@ -1,0 +1,253 @@
+#!/bin/sh
+#
+# pou-canivete — ouvre ou installe n'importe quel programme en l'envoyant
+# vers la couche qui sait l'exécuter.
+#
+#   pou-canivete choisir   <fichier>     fenêtre : choisir la version / la couche
+#   pou-canivete --choisir               idem, avec sélection du fichier
+#   pou-canivete ouvrir    <fichier>     installe (paquet) ou lance (exécutable)
+#   pou-canivete identifier <fichier>    affiche seulement le type détecté
+#   pou-canivete lancer-linux <commande> [args]
+#   pou-canivete lancer-windows <nom> <programme.exe> [args]
+#
+# Couches :
+#   FreeBSD  -> natif (pkg)
+#   Linux    -> Linuxulator + environnement Debian dans /compat/debian
+#   Windows  -> Wine, un préfixe isolé par application
+#   macOS    -> aucune couche fonctionnelle : propose une alternative
+#
+set -eu
+
+COMPAT=/compat/debian
+WINE_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/pou/wine"
+# Performance selon le matériel détecté (pou-detect) — sans rien imposer si l'utilisateur a déjà choisi :
+#   • journaux internes de Wine coupés (ils ralentissent nettement les programmes Windows) ;
+#   • processeur à plusieurs cœurs avec accélération 3D : Mesa prépare l'affichage dans un fil séparé (programmes
+#     Windows et Linux en OpenGL plus fluides). Profil Eau « économie »/« compatibilité »/« logiciel » respecté.
+export WINEDEBUG="${WINEDEBUG:--all}"
+_pv() { sed -n "s/^$1=\"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p" /var/db/pou/profil 2>/dev/null | head -n 1; }
+if [ -z "${MESA_GLTHREAD:-}" ] && [ "$(_pv CPU_COEURS)" -ge 2 ] 2>/dev/null; then
+  case "$(_pv GPU_DRIVER)" in
+    scfb|vesa|'') ;;
+    *) case "$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/pou/eau-profil" 2>/dev/null)" in
+         economie|compat|logiciel) ;;
+         *) export MESA_GLTHREAD=true ;;
+       esac ;;
+  esac
+fi
+APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+ALTERNATIVES=/usr/local/share/pou/alternatives-mac.txt
+
+notifier() {
+  # Notification de bureau si possible, sinon terminal
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send -a Canivete -i system-software-install "Canivete" "$1" || true
+  fi
+  echo "[canivete] $1"
+}
+
+echec() { notifier "$1"; exit 1; }
+
+# --- 32 bits / 64 bits ------------------------------------------------------------------------------------------------
+# pouOS existe en 64 bits (amd64, Intel et AMD) et en 32 bits (i386). Un processeur 32 bits ne peut pas exécuter un programme
+# 64 bits ; un système 64 bits exécute les programmes 32 bits (FreeBSD : bibliothèques 32 bits du système ; Linux : module
+# Linuxulator 32 bits + bibliothèques Debian i386, ajoutées une seule fois à la demande ; Windows : Wine).
+HOTE="${POU_HOTE:-$(uname -m)}"
+
+# Largeur d'un exécutable : 32 ou 64 (rien si inconnue)
+largeur() {
+  case "$(file -bL "$1" 2>/dev/null)" in
+    *ELF*64-bit*|*PE32+*)                    echo 64 ;;
+    *ELF*32-bit*|*PE32\ *|*PE32,*|*MS-DOS*) echo 32 ;;
+  esac
+  return 0
+}
+
+# Machine 32 bits devant un programme 64 bits : message clair au lieu d'une erreur obscure
+verifier_largeur() {
+  if [ "$HOTE" = i386 ] && [ "$(largeur "$1")" = 64 ]; then
+    echec "Ce programme est en 64 bits ; cet ordinateur est en 32 bits (i386) et ne peut pas l'exécuter. Cherchez sa version 32 bits dans la Boutique."
+  fi
+  return 0
+}
+
+# Programme Linux 32 bits sur un système 64 bits : bibliothèques Debian i386 ajoutées une seule fois (Internet requis)
+garantir_linux32() {
+  [ "$HOTE" = amd64 ] || return 0
+  if [ -e "$COMPAT/lib/ld-linux.so.2" ] || [ -e "$COMPAT/lib/i386-linux-gnu/ld-linux.so.2" ]; then return 0; fi
+  notifier "Programme Linux 32 bits : ajout des bibliothèques 32 bits (une seule fois)."
+  doas chroot "$COMPAT" /usr/bin/env DEBIAN_FRONTEND=noninteractive /bin/sh -c \
+    'dpkg --add-architecture i386 && apt-get update -qq && apt-get install -y -qq libc6:i386 libstdc++6:i386 libgcc-s1:i386 zlib1g:i386' \
+    || echec "Bibliothèques 32 bits indisponibles : une connexion Internet est nécessaire la première fois."
+  return 0
+}
+
+identifier() {
+  f="$1"
+  [ -e "$f" ] || { echo inexistant; return; }
+  # Paquet .app : natif pouOS si l'exécutable de Contents/MacOS est FreeBSD
+  case "$f" in
+    *.app|*.app/)
+      exe="$(app_executable "$f")"
+      if [ -n "$exe" ] && file -b "$exe" | grep -q -E 'FreeBSD|script'; then echo app-pouos; else echo macos; fi
+      return ;;
+  esac
+  case "$f" in
+    *.deb)                  echo debian;  return ;;
+    *.rpm)                  echo rpm;     return ;;
+    *.AppImage|*.appimage)  echo linux;   return ;;
+    *.run|*.bin)            echo linux-installeur; return ;;
+    *.msi|*.MSI)            echo windows; return ;;
+    *.bat|*.BAT|*.cmd|*.CMD) echo windows-script; return ;;
+    *.dmg|*.DMG)            echo macos;   return ;;
+    *.flatpak|*.flatpakref) echo flatpak; return ;;
+    *.snap)                 echo snap;    return ;;
+    *.apk|*.xapk)           echo android; return ;;
+    *.appx|*.msix|*.appxbundle|*.msixbundle) echo windows-store; return ;;
+    *.pkg)
+      # .pkg FreeBSD (archive zstd/xz) ou .pkg macOS (archive « xar! »)
+      if [ "$(head -c 4 "$f")" = "xar!" ]; then echo macos; else echo freebsd-pkg; fi
+      return ;;
+  esac
+  t="$(file -b "$f")"
+  case "$t" in
+    *ELF*FreeBSD*)              echo freebsd ;;
+    *ELF*GNU/Linux*|*ELF*SYSV*) echo linux ;;
+    *PE32+*)                    echo windows ;;
+    *PE32*|*MS-DOS*)            echo windows32 ;;
+    *Mach-O*)                   echo macos ;;
+    *shell\ script*|*sh\ script*) echo script ;;
+    *)                          echo inconnu ;;
+  esac
+}
+
+# Exécutable principal d'un paquet .app (Contents/MacOS/<CFBundleExecutable>)
+app_executable() {
+  d="${1%/}/Contents"
+  n=""
+  [ -f "$d/Info.plist" ] && n="$(awk '/CFBundleExecutable/ {getline; gsub(/.*<string>|<\/string>.*/, ""); print; exit}' "$d/Info.plist")"
+  [ -n "$n" ] && [ -x "$d/MacOS/$n" ] && { echo "$d/MacOS/$n"; return; }
+  for x in "$d"/MacOS/*; do [ -x "$x" ] && { echo "$x"; return; }; done
+}
+
+verifier_compat() {
+  [ -x "$COMPAT/bin/sh" ] || echec "L'environnement Linux n'est pas installé. Lancez : doas pou-compat-setup"
+}
+
+# Copie les raccourcis .desktop d'un paquet Debian vers le menu de pouOS
+publier_raccourcis_linux() {
+  mkdir -p "$APPS_DIR"
+  for d in "$COMPAT"/usr/share/applications/*.desktop; do
+    [ -f "$d" ] || continue
+    dest="$APPS_DIR/linux-$(basename "$d")"
+    [ -f "$dest" ] && continue
+    sed -e "s|^Exec=|Exec=pou-canivete lancer-linux |" \
+        -e "s|^TryExec=.*||" "$d" > "$dest"
+    echo "X-pouOS-Couche=Linux" >> "$dest"
+  done
+}
+
+ouvrir() {
+  f="$1"
+  type="$(identifier "$f")"
+  case "$type" in
+    freebsd|linux|linux-installeur|windows|windows32) verifier_largeur "$f" ;;
+  esac
+  case "$type" in
+    freebsd|script)
+      exec "$f" ;;
+    app-pouos)
+      exec "$(app_executable "$f")" ;;
+    rpm)
+      verifier_compat
+      # libarchive lit les .rpm : contenu extrait dans l'environnement Linux
+      doas tar -xf "$f" -C "$COMPAT" \
+        || echec "Paquet RPM illisible."
+      publier_raccourcis_linux
+      notifier "Paquet RPM installé dans l'environnement Linux (les dépendances doivent déjà être présentes)." ;;
+    linux-installeur)
+      verifier_compat
+      chmod +x "$f" 2>/dev/null || true
+      if [ "$(largeur "$f")" = 32 ]; then garantir_linux32; fi
+      exec "$f" ;;
+    windows32)
+      command -v wine >/dev/null 2>&1 || echec "Wine n'est pas installé : doas pkg install wine"
+      nom="$(basename "$f" | sed 's/\.[^.]*$//' | tr -c 'A-Za-z0-9_\n-' '_')"
+      export WINEPREFIX="$WINE_DIR/$nom" WINEARCH=win32
+      mkdir -p "$WINEPREFIX"
+      exec wine "$f" ;;
+    windows-script)
+      command -v wine >/dev/null 2>&1 || echec "Wine n'est pas installé : doas pkg install wine"
+      exec wine cmd /c "$f" ;;
+    flatpak|snap|android|windows-store)
+      echec "Ce format ($type) n'est pas pris en charge par pouOS. Cherchez l'application dans la Boutique." ;;
+    freebsd-pkg)
+      doas pkg add "$f" && notifier "Application installée." ;;
+    debian)
+      verifier_compat
+      nom="$(basename "$f")"
+      doas cp "$f" "$COMPAT/tmp/$nom"
+      doas chroot "$COMPAT" /usr/bin/env DEBIAN_FRONTEND=noninteractive \
+        /usr/bin/apt-get install -y "/tmp/$nom" \
+        || echec "Installation impossible : dépendance ou fonction Linux non prise en charge."
+      doas rm -f "$COMPAT/tmp/$nom"
+      publier_raccourcis_linux
+      notifier "Application Linux installée. Elle apparaît dans le Dock et le Launchpad." ;;
+    linux)
+      verifier_compat
+      chmod +x "$f" 2>/dev/null || true
+      if [ "$(largeur "$f")" = 32 ]; then garantir_linux32; fi
+      # AppImage : extraction, car FUSE Linux n'est pas disponible
+      case "$f" in
+        *.AppImage|*.appimage)
+          dest="${XDG_DATA_HOME:-$HOME/.local/share}/pou/appimages/$(basename "$f" | sed 's/\.[Aa]pp[Ii]mage$//')"
+          mkdir -p "$dest"
+          ( cd "$dest" && "$f" --appimage-extract >/dev/null ) \
+            || echec "Cette AppImage ne peut pas être extraite."
+          exec "$dest/squashfs-root/AppRun" ;;
+        *) exec "$f" ;;
+      esac ;;
+    windows)
+      command -v wine >/dev/null 2>&1 || echec "Wine n'est pas installé : doas pkg install wine"
+      nom="$(basename "$f" | sed 's/\.[^.]*$//' | tr -c 'A-Za-z0-9_\n-' '_')"
+      export WINEPREFIX="$WINE_DIR/$nom"
+      mkdir -p "$WINEPREFIX"
+      notifier "Ouverture de $(basename "$f") avec Wine (espace isolé : $nom)."
+      case "$f" in
+        *.msi|*.MSI) exec wine msiexec /i "$f" ;;
+        *)           exec wine "$f" ;;
+      esac ;;
+    macos)
+      app="$(basename "$f" | sed -E 's/\.(dmg|app|pkg)\/*$//')"
+      alt=""
+      [ -r "$ALTERNATIVES" ] && alt="$(grep -i "^$app|" "$ALTERNATIVES" | cut -d'|' -f2 | head -n 1)"
+      if [ -n "$alt" ]; then
+        notifier "Les applications macOS ne fonctionnent pas sur pouOS. Équivalent proposé : $alt (dans la Boutique)."
+      else
+        notifier "Les applications macOS ne fonctionnent pas sur pouOS. Cherchez sa version Windows ou Linux dans la Boutique."
+      fi
+      exit 2 ;;
+    inexistant) echec "Fichier introuvable : $f" ;;
+    *)          echec "Type de fichier non reconnu : $f" ;;
+  esac
+}
+
+case "${1:-}" in
+  choisir)    exec /usr/local/libexec/pou-canivete-choix "${2:?fichier manquant}" ;;
+  --choisir)  exec /usr/local/libexec/pou-canivete-choix ;;
+  ouvrir)     ouvrir "${2:?fichier manquant}" ;;
+  identifier) identifier "${2:?fichier manquant}" ;;
+  lancer-linux)
+    shift; verifier_compat
+    cmd="$1"; shift
+    # Le Linuxulator résout les bibliothèques à partir de compat.linux.emul_path
+    case "$cmd" in /*) cible="$COMPAT$cmd" ;; *) cible="$COMPAT/usr/bin/$cmd" ;; esac
+    if [ "$(largeur "$cible")" = 32 ]; then garantir_linux32; fi
+    exec "$cible" "$@" ;;
+  lancer-windows)
+    shift; nom="$1"; shift
+    export WINEPREFIX="$WINE_DIR/$nom"
+    exec wine "$@" ;;
+  *)
+    sed -n '3,11p' "$0"; exit 1 ;;
+esac

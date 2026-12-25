@@ -1,0 +1,12 @@
+{
+ "KPlugin": {
+  "Id": "pouOS-Lavande-Aurore",
+  "Name": "Lavande Aurore",
+  "Authors": [
+   {
+    "Name": "Projet pouOS"
+   }
+  ],
+  "License": "CC0-1.0"
+ }
+}

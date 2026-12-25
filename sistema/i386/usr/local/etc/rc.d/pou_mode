@@ -1,0 +1,92 @@
+#!/bin/sh
+#
+# Applique les choix du menu de démarrage de pouOS (variables du chargeur) :
+#   pou.mode = live | installer | texte
+#   pou.lang = fr | ptbr | pt | it | es | pl | de | ja | en
+# Sur un système installé, ces variables sont absentes : rien ne change.
+#
+# PROVIDE: pou_mode
+# BEFORE: pou_dbs
+# KEYWORD: nojail
+
+. /etc/rc.subr
+
+name="pou_mode"
+start_cmd="pou_mode_start"
+stop_cmd=":"
+
+pou_mode_start()
+{
+	mode="$(kenv -q pou.mode)"
+	lang="$(kenv -q pou.lang)"
+
+	# Démarrage silencieux, même quand le chargeur est en mode texte (BIOS,
+	# vieux PC) : texte noir sur fond noir jusqu'à l'interface graphique.
+	# pou_console le rétablit si l'interface ne démarre pas.
+	if [ "$mode" != texte ] && [ "$(kenv -q pou.video)" != safe ] && \
+	   [ "$(kenv -q boot_verbose)" != YES ]; then
+		vidcontrol -C < /dev/ttyv0 > /dev/null 2>&1
+		vidcontrol black black < /dev/ttyv0 > /dev/ttyv0 2>&1
+		touch /var/run/pou-console-masquee
+	fi
+
+	# « Nettoyer caches et temporaires » (menu de démarrage)
+	if [ "$(kenv -q pou.nettoyage)" = 1 ]; then
+		rm -f /var/db/pou/bootcache.list /var/db/pou/bootcache.brut
+		rm -rf /var/tmp/* /var/cache/pkg/* /var/db/fontconfig/* 2>/dev/null
+		for h in /home/*; do
+			[ -d "$h/.cache" ] && rm -rf "$h/.cache"/* 2>/dev/null
+			rm -f "$h/.config/pou/relance-plasma" "$h/.config/pou/gardien.log" 2>/dev/null
+		done
+		echo "$(date) caches nettoyés depuis le menu de démarrage" >> /var/log/pou-maintenance.log
+	fi
+
+	# Langue et clavier du système Live (utilisateur « pou »)
+	if [ -n "$lang" ] && [ -f /etc/diskless ]; then
+		case "$lang" in
+		fr)   cls=pou_fr;   kbd=fr.kbd; xkb=fr ;;
+		ptbr) cls=pou_ptbr; kbd=br.kbd; xkb=br ;;
+		pt)   cls=pou_pt;   kbd=pt.kbd; xkb=pt ;;
+		it)   cls=pou_it;   kbd=it.kbd; xkb=it ;;
+		es)   cls=pou_es;   kbd=es.kbd; xkb=es ;;
+		pl)   cls=pou_pl;   kbd=pl.kbd; xkb=pl ;;
+		de)   cls=pou_de;   kbd=de.kbd; xkb=de ;;
+		ja)   cls=pou_ja;   kbd=jp.kbd; xkb=jp ;;
+		*)    cls=pou_en;   kbd=us.kbd; xkb=us ;;
+		esac
+		sed -i '' -E "s/^(pou:[^:]*:[^:]*:[^:]*:)[^:]*:/\1${cls}:/" /etc/master.passwd
+		echo "keymap=\"$kbd\"" > /etc/rc.conf.d/syscons
+		mkdir -p /etc/X11/xorg.conf.d
+		printf 'Section "InputClass"\n  Identifier "pouOS clavier"\n  MatchIsKeyboard "on"\n  Option "XkbLayout" "%s"\nEndSection\n' \
+		    "$xkb" > /etc/X11/xorg.conf.d/10-pou-clavier.conf
+		echo "$lang" > /var/run/pou-langue
+		# Le choix du menu de démarrage prime sur un ancien réglage de langue de la session
+		rm -f /home/pou/.config/plasma-workspace/env/pou-langue.sh /home/pou/.config/plasma-localerc /home/pou/.config/kxkbrc /home/pou/.config/pou/langue 2>/dev/null
+		# Fuseau horaire le plus probable pour la langue (l'installateur le demande)
+		case "$lang" in
+		fr) tz=Europe/Paris ;; ptbr) tz=America/Sao_Paulo ;; pt) tz=Europe/Lisbon ;;
+		es) tz=Europe/Madrid ;; it) tz=Europe/Rome ;; de) tz=Europe/Berlin ;;
+		pl) tz=Europe/Warsaw ;; ja) tz=Asia/Tokyo ;; *) tz=UTC ;;
+		esac
+		[ -f "/usr/share/zoneinfo/$tz" ] && ln -sf "/usr/share/zoneinfo/$tz" /etc/localtime && echo "$tz" > /var/db/zoneinfo
+	fi
+
+	case "$mode" in
+	texte)
+		# Pas d'interface graphique : console avec les outils de diagnostic
+		echo 'sddm_enable="NO"' > /etc/rc.conf.d/sddm
+		echo 'lightdm_enable="NO"' > /etc/rc.conf.d/lightdm
+		cat >> /etc/motd.template <<'EOF'
+
+  Mode texte de pouOS
+    pou-diagnostic          état du matériel, de la vidéo et des journaux
+    doas pou-install        installer pouOS (assistant en mode texte)
+    doas service sddm onestart   lancer l'interface graphique (édition Légère : service lightdm onestart)
+
+EOF
+		;;
+	esac
+}
+
+load_rc_config $name
+run_rc_command "$1"

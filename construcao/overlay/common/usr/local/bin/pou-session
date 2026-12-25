@@ -1,0 +1,53 @@
+#!/bin/sh
+# pouOS — commandes de session du menu du pou (et du raccourci clavier).
+#   veille | hiberner | redemarrer | eteindre | deconnecter | verrouiller | changer
+# Plasma (64 bits) : redémarrer, éteindre et fermer la session passent par la
+# fenêtre de confirmation de Plasma (avec compte à rebours, comme sur Mac), qui
+# ferme proprement les applications. XFCE (32 bits) : même chose avec la
+# session XFCE (les applications sont fermées proprement avant l'action).
+# En secours (bureau qui ne répond pas), l'action est faite directement.
+AIDE="doas -n /usr/local/libexec/pou-session-aide"
+q() { qdbus6 "$@" >/dev/null 2>&1; }
+plasma() { [ -x /usr/local/bin/plasmashell ] && pgrep -qx plasmashell; }
+xfce() { pgrep -qx xfce4-session; }
+live_sans_mdp() { [ -f /etc/diskless ] && [ "$(id -un)" = pou ]; }
+case "$1" in
+veille)
+  if plasma; then q org.kde.Solid.PowerManagement /org/kde/Solid/PowerManagement/Actions/SuspendSession suspendToRam && exit 0; fi
+  if xfce; then xfce4-session-logout --suspend >/dev/null 2>&1 && exit 0; fi
+  $AIDE veille ;;
+hiberner)
+  # FreeBSD : vraie hibernation (S4) seulement si le micrologiciel la gère ; sinon, veille.
+  if plasma; then q org.kde.Solid.PowerManagement /org/kde/Solid/PowerManagement/Actions/SuspendSession suspendToDisk && exit 0; fi
+  if xfce; then xfce4-session-logout --hibernate >/dev/null 2>&1 && exit 0; fi
+  $AIDE hiberner ;;
+redemarrer)
+  if plasma; then q org.kde.LogoutPrompt /LogoutPrompt promptReboot && exit 0; fi
+  if xfce; then xfce4-session-logout --reboot >/dev/null 2>&1 && exit 0; fi
+  $AIDE redemarrer ;;
+eteindre)
+  if plasma; then q org.kde.LogoutPrompt /LogoutPrompt promptShutDown && exit 0; fi
+  if xfce; then xfce4-session-logout --halt >/dev/null 2>&1 && exit 0; fi
+  $AIDE eteindre ;;
+deconnecter)
+  if plasma; then
+    q org.kde.LogoutPrompt /LogoutPrompt promptLogout || q org.kde.Shutdown /Shutdown logout \
+      || pkill -TERM -u "$(id -u)" startplasma-x11
+  elif xfce; then
+    xfce4-session-logout --logout >/dev/null 2>&1 || pkill -TERM -u "$(id -u)" xfce4-session
+  fi ;;
+verrouiller)
+  # Live sans mot de passe : verrouiller bloquerait la session
+  live_sans_mdp && { notify-send -a pouOS "pouOS" "Verrouillage indisponible en mode Live." 2>/dev/null; exit 0; }
+  if plasma; then q org.freedesktop.ScreenSaver /ScreenSaver Lock && exit 0; fi
+  xflock4 2>/dev/null || xfce4-screensaver-command --lock 2>/dev/null || loginctl lock-session 2>/dev/null ;;
+changer)
+  # Changer d'utilisateur : la session reste ouverte, l'écran de connexion s'ouvre sur un autre terminal virtuel.
+  if plasma; then q org.kde.ksmserver /KSMServer openSwitchUserDialog && exit 0; fi
+  if command -v dm-tool >/dev/null 2>&1; then
+    live_sans_mdp || xflock4 2>/dev/null
+    dm-tool switch-to-greeter && exit 0
+  fi
+  q org.freedesktop.DisplayManager /org/freedesktop/DisplayManager/Seat0 org.freedesktop.DisplayManager.Seat.SwitchToGreeter ;;
+*) echo "usage : pou-session veille|hiberner|redemarrer|eteindre|deconnecter|verrouiller|changer" >&2; exit 2 ;;
+esac

@@ -1,0 +1,12 @@
+{
+ "KPlugin": {
+  "Id": "pouOS-Minuit-Verre",
+  "Name": "Minuit Verre",
+  "Authors": [
+   {
+    "Name": "Projet pouOS"
+   }
+  ],
+  "License": "CC0-1.0"
+ }
+}

@@ -1,0 +1,12 @@
+{
+ "KPlugin": {
+  "Id": "pouOS-Lagon-Verre",
+  "Name": "Lagon Verre",
+  "Authors": [
+   {
+    "Name": "Projet pouOS"
+   }
+  ],
+  "License": "CC0-1.0"
+ }
+}

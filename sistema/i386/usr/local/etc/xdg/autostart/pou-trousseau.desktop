@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=pouOS — trousseau
+Comment=Secret Service (GNOME Keyring) pour les comptes Internet
+Exec=/usr/local/bin/gnome-keyring-daemon --start --components=secrets,pkcs11
+OnlyShowIn=XFCE;
+NoDisplay=true
+X-XFCE-Autostart-Override=true

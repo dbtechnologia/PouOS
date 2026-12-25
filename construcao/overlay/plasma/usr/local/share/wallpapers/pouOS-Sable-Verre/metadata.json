@@ -1,0 +1,12 @@
+{
+ "KPlugin": {
+  "Id": "pouOS-Sable-Verre",
+  "Name": "Sable Verre",
+  "Authors": [
+   {
+    "Name": "Projet pouOS"
+   }
+  ],
+  "License": "CC0-1.0"
+ }
+}

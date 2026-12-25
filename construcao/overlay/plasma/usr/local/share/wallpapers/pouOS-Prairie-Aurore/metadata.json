@@ -1,0 +1,12 @@
+{
+ "KPlugin": {
+  "Id": "pouOS-Prairie-Aurore",
+  "Name": "Prairie Aurore",
+  "Authors": [
+   {
+    "Name": "Projet pouOS"
+   }
+  ],
+  "License": "CC0-1.0"
+ }
+}

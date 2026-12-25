@@ -1,0 +1,4 @@
+[Thumbnailer Entry]
+TryExec=pixellab
+Exec=pixellab --thumbnail %i %o %s
+MimeType=application/x-pixellab-project;application/x-pixellab-board;image/openraster;application/x-krita;

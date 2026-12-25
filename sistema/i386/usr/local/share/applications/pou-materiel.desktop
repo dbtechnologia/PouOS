@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Informations système
+Name[pt_BR]=Informações do Sistema
+Name[pt]=Informações do sistema
+Name[es]=Información del sistema
+Name[it]=Informazioni di sistema
+Name[de]=Systeminformationen
+Name[pl]=Informacje o systemie
+Name[ja]=システム情報
+Name[en]=System Information
+Comment=Matériel, pilotes .kext, batterie, capteurs
+Comment[pt_BR]=Hardware, drivers .kext, bateria, sensores
+Exec=/usr/local/bin/pou-materiel
+Icon=hwinfo
+Categories=System;

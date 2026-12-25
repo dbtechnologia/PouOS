@@ -1,0 +1,33 @@
+#!/bin/sh
+#
+# pouOS — fin de la console silencieuse (voir pou_silence).
+# Démarrage : rend la console normale une fois le bureau lancé (Ctrl+Alt+F1).
+# Arrêt (exécuté en premier) : écran noir avant l'arrêt des services.
+
+# PROVIDE: pou_silence_fin
+# REQUIRE: LOGIN sddm
+# KEYWORD: shutdown nojail
+
+. /etc/rc.subr
+
+name="pou_silence_fin"
+rcvar="pou_silence_enable"
+start_cmd="pou_fin_start"
+stop_cmd="pou_fin_stop"
+
+pou_fin_start()
+{
+	printf '\033[0m\033[?25h' > /dev/ttyv0 2>/dev/null
+	return 0
+}
+
+pou_fin_stop()
+{
+	[ "$(kenv -q boot_verbose)" != YES ] && [ "$(kenv -q pou.mode)" != texte ] || return 0
+	printf '\033[30;40m\033[?25l\033[2J\033[H' > /dev/ttyv0 2>/dev/null
+	return 0
+}
+
+load_rc_config $name
+: ${pou_silence_enable:=YES}
+run_rc_command "$1"

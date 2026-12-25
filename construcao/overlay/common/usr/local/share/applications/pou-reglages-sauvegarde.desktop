@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Exec=pou-reglages sauvegarde
+Icon=drive-harddisk
+Terminal=false
+Categories=Settings;
+StartupWMClass=pou-reglages
+Name=Backup
+Name[fr]=Sauvegarde
+Name[pt_BR]=Backup
+Name[pt]=Backup
+Keywords=backup;time machine;sauvegarde;cópia;restore;

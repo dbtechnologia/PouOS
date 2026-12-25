@@ -1,0 +1,15 @@
+Final Cut Pro|Kdenlive
+iMovie|Kdenlive
+Logic Pro|Ardour
+GarageBand|LMMS
+Pages|LibreOffice Writer
+Numbers|LibreOffice Calc
+Keynote|LibreOffice Impress
+Pixelmator Pro|GIMP
+Sketch|Inkscape
+Xcode|VS Code
+Safari|Firefox
+Photos|digiKam
+Preview|Okular
+Aperçu|Okular
+Mail|Thunderbird

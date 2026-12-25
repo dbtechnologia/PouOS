@@ -1,0 +1,280 @@
+{
+ "Remover fundo — 25 composições com gabarito (objetos 3D CC0 com estruturas finas sobre fotos reais)": {
+  "PixelLab (IS-Net + refino de borda)": {
+   "IoU": 0.895564059612961,
+   "erro médio do alfa": 0.02597201056778431,
+   "s/imagem": 1.548
+  },
+  "IS-Net sem refino (saída crua do modelo)": {
+   "IoU": 0.8967836200867773,
+   "erro médio do alfa": 0.02400909923017025,
+   "s/imagem": 1.3677052783966064
+  },
+  "PixelLab rápido (U²-Net-p + refino)": {
+   "IoU": 0.8241262282503363,
+   "erro médio do alfa": 0.03543437644839287,
+   "s/imagem": 0.21290071487426757
+  },
+  "Clássico: GrabCut (sem IA)": {
+   "IoU": 0.37101741823271356,
+   "erro médio do alfa": 0.14465151727199554,
+   "s/imagem": 0.482968692779541
+  },
+  "rembg (ferramenta pronta, modelo isnet-general-use)": {
+   "IoU": 0.9029819650058541,
+   "erro médio do alfa": 0.022603394463658333,
+   "s/imagem": 2.606
+  }
+ },
+ "Super resolução 4× — 16 recortes de 256 px": {
+  "Bicúbica (referência)": {
+   "PSNR dB": 27.830942153064743,
+   "SSIM": 0.765388136737084,
+   "nitidez vs original": 0.02386640168925262,
+   "s/imagem": 0.000258028507232666
+  },
+  "Lanczos": {
+   "PSNR dB": 27.878525673838457,
+   "SSIM": 0.7665900378780084,
+   "nitidez vs original": 0.02352577669014834,
+   "s/imagem": 0.0006486773490905762
+  },
+  "PixelLab clássico (sem modelo)": {
+   "PSNR dB": 27.024266399030964,
+   "SSIM": 0.7753323583898162,
+   "nitidez vs original": 0.05516648367834187,
+   "s/imagem": 0.005579113960266113
+  },
+  "PixelLab Real-ESRGAN (IA)": {
+   "PSNR dB": 25.892668468820958,
+   "SSIM": 0.7577511725293642,
+   "nitidez vs original": 0.21246451153714713,
+   "s/imagem": 0.22157365083694458
+  }
+ },
+ "Redução de ruído — 16 fotos, ruído σ=20": {
+  "Sem tratamento": {
+   "PSNR dB": 22.393865513991525,
+   "SSIM": 0.5465057920919185,
+   "s/imagem": 1.3113021850585938e-06
+  },
+  "Desfoque gaussiano": {
+   "PSNR dB": 27.51384838905239,
+   "SSIM": 0.7910352320566598,
+   "s/imagem": 0.0006132274866104126
+  },
+  "Mediana 3×3": {
+   "PSNR dB": 26.243700376296008,
+   "SSIM": 0.7190822143563533,
+   "s/imagem": 0.0012919902801513672
+  },
+  "Bilateral": {
+   "PSNR dB": 24.562822273813772,
+   "SSIM": 0.6425548110909567,
+   "s/imagem": 0.004173204302787781
+  },
+  "PixelLab (adaptativo: estima o ruído + médias não locais + filtro guiado)": {
+   "PSNR dB": 27.887997663594724,
+   "SSIM": 0.791758501376497,
+   "s/imagem": 0.22274014353752136
+  }
+ },
+ "Redução de ruído — outros níveis": {
+  "Desfoque gaussiano — σ=10": {
+   "PSNR dB": 28.884727263848582,
+   "SSIM": 0.8424742564687124
+  },
+  "PixelLab adaptativo — σ=10": {
+   "PSNR dB": 31.16408650346345,
+   "SSIM": 0.8653277325111339
+  },
+  "Desfoque gaussiano — σ=35": {
+   "PSNR dB": 25.313155561838506,
+   "SSIM": 0.6940908613726122
+  },
+  "PixelLab adaptativo — σ=35": {
+   "PSNR dB": 25.909566082971118,
+   "SSIM": 0.720077815016936
+  }
+ },
+ "Vetorização — 10 fotos": {
+  "PixelLab color, 24 cores": {
+   "PSNR dB": 22.611113128419515,
+   "SSIM": 0.6007590296330021,
+   "SVG KB": 180.80791015625,
+   "s/imagem": 0.42530508041381837
+  },
+  "PixelLab color, 48 cores": {
+   "PSNR dB": 22.750162554142555,
+   "SSIM": 0.6006005105983582,
+   "SVG KB": 214.7693359375,
+   "s/imagem": 0.7221763610839844
+  },
+  "PixelLab poster, 8 cores": {
+   "PSNR dB": 21.73525532089877,
+   "SSIM": 0.5822392565394342,
+   "SVG KB": 69.12255859375,
+   "s/imagem": 0.42541935443878176
+  },
+  "Referência: imagem com 24 cores (pixels, sem vetor)": {
+   "PSNR dB": 29.16310578257972,
+   "SSIM": 0.9275332893068204,
+   "SVG KB": "—",
+   "s/imagem": "—"
+  }
+ },
+ "Aprimorar automático — 30 fotos, 45 pares de validação degradados (ΔE CIELAB até o original)": {
+  "PixelLab (calibrado)": {
+   "ΔE médio (menor é melhor)": 9.322
+  },
+  "Pillow autocontraste": {
+   "ΔE médio (menor é melhor)": 10.603
+  },
+  "PixelLab (antes da calibração)": {
+   "ΔE médio (menor é melhor)": 14.529
+  },
+  "OpenCV CLAHE": {
+   "ΔE médio (menor é melhor)": 14.826
+  },
+  "Mundo cinza + níveis": {
+   "ΔE médio (menor é melhor)": 16.109
+  },
+  "sem correção": {
+   "ΔE médio (menor é melhor)": 16.589
+  }
+ },
+ "Detecção de textos/logomarcas — 41 imagens": {
+  "PixelLab (PP-OCRv3 + máscara de letras + logos)": {
+   "cobertura": 0.9441251623669472,
+   "falso positivo": 0.016482060784963604,
+   "s/imagem": 0.18682557199059463
+  },
+  "Clássico: OpenCV MSER (sem IA)": {
+   "cobertura": 0.8041417080260992,
+   "falso positivo": 0.19386814650070874,
+   "s/imagem": 0.06892766022100681
+  }
+ },
+ "Preenchimento da área removida — 20 imagens (máscara verdadeira)": {
+  "PixelLab IA (LaMa)": {
+   "PSNR na área dB": 21.969497753016135,
+   "SSIM": 0.9828184291755528,
+   "s/imagem": 8.041339957714081
+  },
+  "Preenchimento por conteúdo (shift-map)": {
+   "PSNR na área dB": 17.468251253042162,
+   "SSIM": 0.9753179869641111,
+   "s/imagem": 6.6467349290847775
+  },
+  "OpenCV Telea (clássico)": {
+   "PSNR na área dB": 19.698164958239484,
+   "SSIM": 0.981385183651985,
+   "s/imagem": 0.25685733556747437
+  },
+  "Difusão com textura": {
+   "PSNR na área dB": 21.284584731701095,
+   "SSIM": 0.9826505480983686,
+   "s/imagem": 1.7503529787063599
+  }
+ },
+ "Formatos — ida e volta de uma foto de 960x640 (salvar e abrir de novo; SVG é vetorizado e ICO reduzido a 256 px por natureza)": {
+  "PNG (sem perdas, transparência)": {
+   "erro médio /255": 0.0,
+   "KB": "1438",
+   "salvar s": 0.18889665603637695,
+   "abrir s": 0.01602315902709961,
+   "transparência": "sim"
+  },
+  "JPEG (fotos)": {
+   "erro médio /255": 1.7712753103114665,
+   "KB": "303",
+   "salvar s": 0.030335187911987305,
+   "abrir s": 0.016518831253051758,
+   "transparência": "não"
+  },
+  "WebP (web, com ou sem perdas)": {
+   "erro médio /255": 2.0332808699458838,
+   "KB": "279",
+   "salvar s": 0.4404451847076416,
+   "abrir s": 0.022362947463989258,
+   "transparência": "sim"
+  },
+  "TIFF (impressão, LZW)": {
+   "erro médio /255": 0.0,
+   "KB": "2116",
+   "salvar s": 0.03184032440185547,
+   "abrir s": 0.013270854949951172,
+   "transparência": "sim"
+  },
+  "Photoshop PSD (com camadas)": {
+   "erro médio /255": 0.0,
+   "KB": "4800",
+   "salvar s": 0.05901288986206055,
+   "abrir s": 0.0057489871978759766,
+   "transparência": "sim"
+  },
+  "OpenRaster (camadas: GIMP, Krita, MyPaint)": {
+   "erro médio /255": 0.0,
+   "KB": "2974",
+   "salvar s": 0.2696352005004883,
+   "abrir s": 0.021376848220825195,
+   "transparência": "sim"
+  },
+  "PDF": {
+   "erro médio /255": 1.469165040180087,
+   "KB": "351",
+   "salvar s": 0.013719797134399414,
+   "abrir s": 0.08154511451721191,
+   "transparência": "não"
+  },
+  "SVG (vetorizado)": {
+   "erro médio /255": 19.975036047399044,
+   "KB": "448",
+   "salvar s": 1.5181660652160645,
+   "abrir s": 0.16360163688659668,
+   "transparência": "sim"
+  },
+  "GIF": {
+   "erro médio /255": 4.650816963985562,
+   "KB": "335",
+   "salvar s": 0.021671772003173828,
+   "abrir s": 0.009276866912841797,
+   "transparência": "sim"
+  },
+  "Ícone ICO (vários tamanhos)": {
+   "erro médio /255": 0.0,
+   "KB": "145",
+   "salvar s": 0.08799934387207031,
+   "abrir s": 0.002093791961669922,
+   "transparência": "sim"
+  },
+  "BMP": {
+   "erro médio /255": 0.0,
+   "KB": "1800",
+   "salvar s": 0.013518095016479492,
+   "abrir s": 0.004231691360473633,
+   "transparência": "não"
+  },
+  "TGA": {
+   "erro médio /255": 0.0,
+   "KB": "2400",
+   "salvar s": 0.009304046630859375,
+   "abrir s": 0.004435062408447266,
+   "transparência": "sim"
+  },
+  "PPM": {
+   "erro médio /255": 0.0,
+   "KB": "1800",
+   "salvar s": 0.011402368545532227,
+   "abrir s": 0.0040094852447509766,
+   "transparência": "não"
+  },
+  "JPEG 2000": {
+   "erro médio /255": 2.243634257465601,
+   "KB": "599",
+   "salvar s": 0.27489352226257324,
+   "abrir s": 0.10718250274658203,
+   "transparência": "sim"
+  }
+ }
+}

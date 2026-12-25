@@ -1,0 +1,40 @@
+#!/bin/sh
+#
+# PROVIDE: pou_turbo
+# REQUIRE: FILESYSTEMS
+# BEFORE: netif devd LOGIN
+# KEYWORD: nojail
+#
+# pouOS — pleine puissance (turbo inclus) dès le tout début du démarrage, sans attendre powerd ni la session :
+# le processeur passe à sa fréquence maximale (premier niveau de dev.cpu.0.freq_levels, turbo quand le matériel le propose).
+# Le Gouverneur (pou_perf) prend ensuite le relais et passe en performance dynamique quand le bureau est prêt.
+. /etc/rc.subr
+name=pou_turbo
+rcvar=pou_turbo_enable
+: ${pou_turbo_enable:=YES}
+start_cmd=pou_turbo_start
+stop_cmd=":"
+
+pou_turbo_start() {
+  # niveaux « fréquence/puissance » : le premier est le plus haut
+  max=$(sysctl -n dev.cpu.0.freq_levels 2>/dev/null | awk '{ split($1, a, "/"); print a[1]; exit }')
+  [ -n "$max" ] && sysctl dev.cpu.0.freq="$max" >/dev/null 2>&1
+  # Intel Speed Shift / HWP et AMD CPPC : performance maximale sur TOUS les cœurs (avant : seulement le cœur 0)
+  n=$(sysctl -n hw.ncpu 2>/dev/null || echo 1); i=0; epp=""
+  while [ "$i" -lt "$n" ]; do
+    for d in hwpstate_intel hwpstate_amd; do
+      sysctl -n dev.$d.$i.epp >/dev/null 2>&1 && epp="$epp dev.$d.$i.epp=0"
+    done
+    i=$((i + 1))
+  done
+  [ -n "$epp" ] && sysctl $epp >/dev/null 2>&1
+  # Aucune mise en veille profonde du processeur pendant le démarrage (tous les cœurs)
+  sysctl hw.acpi.cpu.cx_lowest=C1 >/dev/null 2>&1 || sysctl dev.cpu.0.cx_lowest=C1 >/dev/null 2>&1
+  # powerd démarre lui aussi en pleine puissance (sinon, entre son lancement et celui du Gouverneur, il pouvait déjà
+  # baisser la fréquence en plein chargement du bureau). Le Gouverneur passe ensuite en dynamique.
+  mkdir -p /etc/rc.conf.d
+  sysrc -f /etc/rc.conf.d/powerd powerd_flags="-a maximum -b maximum -n maximum" >/dev/null 2>&1
+  logger -t pouOS "démarrage : pleine puissance (${max:-?} MHz)"
+}
+load_rc_config $name
+run_rc_command "$1"

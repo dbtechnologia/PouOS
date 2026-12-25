@@ -1,0 +1,28 @@
+#!/bin/sh
+#
+# PROVIDE: pou_kld32
+# REQUIRE: FILESYSTEMS
+# BEFORE: pou_detect kld
+# KEYWORD: nojail
+#
+# Édition 32 bits démarrée depuis l'ISO universelle : le chargeur 64 bits ne peut lire que le noyau i386 (il ne voit pas la
+# partition 32 bits), pas ses modules. Ceux que loader.conf charge d'ordinaire (FUSE, son, Wi-Fi, Bluetooth, HID USB…) sont
+# donc chargés ici, dès que la racine est montée. Sans effet sur un système installé, où le chargeur 32 bits les charge déjà.
+. /etc/rc.subr
+
+name="pou_kld32"
+start_cmd="pou_kld32_start"
+stop_cmd=":"
+
+pou_kld32_start()
+{
+	[ "$(kenv -q pou.universel32)" = 1 ] || return 0
+	for m in usbhid fusefs cuse wlan_wep wlan_ccmp wlan_tkip wlan_amrr \
+	         ng_hci ng_l2cap ng_btsocket ng_ubt ubtbcmfw snd_driver; do
+		kldload -n "$m" > /dev/null 2>&1
+	done
+	return 0
+}
+
+load_rc_config $name
+run_rc_command "$1"

@@ -1,0 +1,58 @@
+#!/bin/sh
+#
+# pou-diagnostic — résumé de l'état de pouOS pour comprendre un problème
+# d'affichage ou de matériel. Prenez l'écran en photo et envoyez-la.
+#
+#   pou-diagnostic          résumé à l'écran
+#   pou-diagnostic -f       copie complète dans ~/pou-diagnostic.txt
+#
+complet=0
+[ "${1:-}" = "-f" ] && complet=1
+
+section() { printf '\n== %s ==\n' "$1"; }
+
+resume() {
+  section "pouOS"
+  cat /usr/local/etc/pou-release 2>/dev/null | tr '\n' ' '; echo
+  echo "mode : $(kenv -q pou.mode || echo normal)   vidéo : $(kenv -q pou.video || echo normale)"
+
+  section "Matériel détecté"
+  grep -E '^(MODELE|FABRICANT|DEMARRAGE|MEM_MO|GPUS|GPU_NOM|GPU_DRIVER|WIFI|VM)=' /var/db/pou/profil 2>/dev/null
+
+  section "Vidéo"
+  cat /var/log/pou-detect.log 2>/dev/null | tail -n 6
+  kldstat | awk 'NR > 1 && /drm|i915|amdgpu|radeon|nvidia|vmwgfx/ { print "module :", $5 }'
+  ls /dev/dri 2>/dev/null | tr '\n' ' '; echo
+
+  section "Serveur graphique (erreurs)"
+  if [ -f /var/log/Xorg.0.log ]; then
+    grep -E '\(EE\)|Fatal' /var/log/Xorg.0.log | grep -v 'Error loading' | tail -n 8
+    grep -E 'LoadModule: "(modesetting|scfb|vesa|nvidia)"' /var/log/Xorg.0.log | tail -n 3
+  else
+    echo "Xorg n'a pas démarré"
+  fi
+
+  section "Session"
+  for p in sddm Xorg kwin_x11 plasmashell; do
+    if pgrep -x "$p" >/dev/null 2>&1; then echo "$p : en cours"; else echo "$p : ARRÊTÉ"; fi
+  done
+  for f in /home/*/.local/share/sddm/xorg-session.log; do
+    [ -f "$f" ] && { echo "--- $f"; grep -iE 'error|fatal|crash|segmentation|cannot' "$f" | tail -n 8; }
+  done
+
+  section "Réseau"
+  ifconfig -l; netstat -rn -f inet 2>/dev/null | awk '/default/ { print "passerelle :", $2 }'
+}
+
+if [ "$complet" = 1 ]; then
+  out="$HOME/pou-diagnostic.txt"
+  {
+    resume
+    section "dmesg"; dmesg
+    section "Xorg.0.log"; cat /var/log/Xorg.0.log 2>/dev/null
+    section "pciconf"; pciconf -lv
+  } > "$out" 2>&1
+  echo "Rapport complet : $out"
+else
+  resume
+fi

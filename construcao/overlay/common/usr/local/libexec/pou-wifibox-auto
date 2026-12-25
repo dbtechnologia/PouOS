@@ -1,0 +1,46 @@
+#!/bin/sh
+#
+# pou-wifibox-auto — Wi-Fi PCI sans pilote FreeBSD (typiquement Broadcom des Mac) : active Wifibox.
+# Wifibox lance le pilote Linux dans une petite machine virtuelle (bhyve) qui reçoit la puce Wi-Fi en
+# accès direct ; le Wi-Fi apparaît ensuite sur l'interface wifibox0. Expérimental, un seul Wi-Fi PCI,
+# ne marche pas avec les clés USB. Exige un processeur avec IOMMU (Intel VT-d / AMD-Vi).
+#
+#   pou-wifibox-auto            détecte et configure (idempotent)
+#   pou-wifibox-auto detecter   affiche seulement ce qui serait fait
+set -u
+ETC=/usr/local/etc/wifibox
+LOG=/var/log/pou-wifibox.log
+log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
+
+# Carte réseau sans fil (classe 0x0280) sur laquelle AUCUN pilote FreeBSD ne s'est attaché ("none…").
+dev=$(pciconf -l 2>/dev/null | awk '/^none[0-9]*@pci/ && /class=0x0280/ {print $1; exit}')
+[ -n "$dev" ] || { [ "${1:-}" = detecter ] && echo "aucune"; exit 0; }
+sel=${dev#*@pci0:}; sel=${sel%:}            # bus:slot:fonction
+bus=${sel%%:*}; r=${sel#*:}; slot=${r%%:*}; fn=${r#*:}
+pass="$bus/$slot/$fn"
+[ "${1:-}" = detecter ] && { echo "$dev -> passthru=$pass"; exit 0; }
+
+command -v wifibox >/dev/null 2>&1 || { log "wifibox absent : $dev non pris en charge"; exit 0; }
+
+# IOMMU : sans elle, bhyve ne peut pas donner la puce à la machine virtuelle.
+if ! dmesg 2>/dev/null | grep -qi "DMAR\|AMD-Vi\|IOMMU" && ! sysctl -n hw.vmm.iommu.enable >/dev/null 2>&1; then
+  log "IOMMU introuvable : Wifibox peut échouer sur ce processeur"
+fi
+if sysctl -n hw.model 2>/dev/null | grep -qi AMD; then
+  grep -q "hw.vmm.amdvi.enable" /boot/loader.conf 2>/dev/null || echo 'hw.vmm.amdvi.enable="1"' >> /boot/loader.conf
+fi
+
+mkdir -p "$ETC"
+cfg="$ETC/bhyve.conf"
+touch "$cfg"
+if grep -q '^passthru=' "$cfg"; then
+  sed -i '' "s|^passthru=.*|passthru=\"$pass\"|" "$cfg"
+else
+  echo "passthru=\"$pass\"" >> "$cfg"
+fi
+# Mots de passe Wi-Fi déjà enregistrés : le guest relit le même fichier wpa_supplicant que l'hôte.
+[ -f /etc/wpa_supplicant.conf ] && cp -f /etc/wpa_supplicant.conf "$ETC/wpa_supplicant.conf"
+
+sysrc -q wifibox_enable=YES >/dev/null
+sysrc -q ifconfig_wifibox0=SYNCDHCP background_dhclient_wifibox0=YES defaultroute_delay=0 >/dev/null
+log "Wifibox configuré pour $dev (passthru=$pass)"

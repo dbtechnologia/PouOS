@@ -1,0 +1,47 @@
+#!/bin/sh
+#
+# PROVIDE: pou_reroot
+# BEFORE: pou_dbs
+# KEYWORD: nojail
+#
+# pouOS Live — racine sur le disque brut.
+# Le noyau monte la racine du Live par étiquette (/dev/iso9660/…). Quand on écrit ensuite sur la même clé (partition de
+# permanence), GEOM « spoile » les géoms d'étiquettes de la clé et la racine disparaît (Input/output error, « Device not
+# configured »). Un cd9660 monté directement sur le disque (/dev/da0, /dev/nda0…) n'a pas de méthode « spoiled » : il ne
+# bouge pas. On remonte donc la racine sur le disque brut, une seule fois, tout au début du démarrage (reboot -r : le noyau et
+# ses modules restent chargés, seul l'espace utilisateur redémarre). Sans effet depuis un CD/DVD ou si le montage brut échoue.
+. /etc/rc.subr
+name=pou_reroot
+rcvar=pou_reroot_enable
+: ${pou_reroot_enable:=YES}
+start_cmd=pou_reroot_start
+stop_cmd=:
+
+pou_reroot_start() {
+  [ -f /etc/diskless ] || return 0
+  [ "$(kenv -q pou.reroot 2>/dev/null)" = 1 ] && return 0       # déjà fait
+  [ -n "$(kenv -q pou.noreroot 2>/dev/null)" ] && return 0      # désactivé au menu de démarrage
+  src="$(mount -p | awk '$2 == "/" { print $1; exit }')"
+  case "$src" in /dev/iso9660/*) ;; *) return 0 ;; esac
+  lab="${src#/dev/}"
+  dev="$(glabel status 2>/dev/null | awk -v l="$lab" '$1 == l { print $3; exit }')"
+  case "$dev" in da[0-9]*|nda[0-9]*|ada[0-9]*|vtbd[0-9]*|mmcsd[0-9]*|nvd[0-9]*) ;; *) return 0 ;; esac
+  case "$dev" in *p[0-9]*|*s[0-9]*) return 0 ;; esac            # étiquette sur le disque entier uniquement
+  # Le montage brut doit fonctionner AVANT de redémarrer l'espace utilisateur (un échec laisserait le noyau sans racine)
+  t=/var/run/pou-reroot-test; mkdir -p "$t" || return 0
+  if mount -t cd9660 -o ro "/dev/$dev" "$t" 2>/dev/null; then
+    ok=1; [ -f "$t/usr/local/etc/pou/build-id" ] || ok=0
+    umount "$t" 2>/dev/null || ok=0
+  else
+    ok=0
+  fi
+  rmdir "$t" 2>/dev/null
+  [ "$ok" = 1 ] || return 0
+  kenv pou.reroot=1 >/dev/null
+  kenv vfs.root.mountfrom="cd9660:/dev/$dev" >/dev/null
+  kenv vfs.root.mountfrom.options=ro >/dev/null
+  echo "pouOS : racine remontée sur /dev/$dev"
+  exec /sbin/reboot -r
+}
+load_rc_config $name
+run_rc_command "$1"

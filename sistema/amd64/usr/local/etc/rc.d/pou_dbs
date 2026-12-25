@@ -1,0 +1,28 @@
+#!/bin/sh
+#
+# Reconstruit les bases des comptes et des classes de connexion quand elles
+# manquent ou sont plus anciennes que les fichiers texte (image construite
+# depuis Linux, ou /etc copié en mémoire par le mode Live).
+#
+# PROVIDE: pou_dbs
+# BEFORE: dumpon sysctl hostid FILESYSTEMS
+# KEYWORD: nojail
+
+. /etc/rc.subr
+
+name="pou_dbs"
+start_cmd="pou_dbs_start"
+stop_cmd=":"
+
+pou_dbs_start()
+{
+	if [ ! -f /etc/spwd.db ] || [ /etc/master.passwd -nt /etc/spwd.db ]; then
+		/usr/sbin/pwd_mkdb -p /etc/master.passwd
+	fi
+	if [ ! -f /etc/login.conf.db ] || [ /etc/login.conf -nt /etc/login.conf.db ]; then
+		/usr/bin/cap_mkdb /etc/login.conf
+	fi
+}
+
+load_rc_config $name
+run_rc_command "$1"

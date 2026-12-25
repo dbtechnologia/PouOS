@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Boutique
+Name[pt_BR]=Loja de aplicativos
+Name[pt]=Loja de aplicações
+Name[es]=Tienda de aplicaciones
+Name[it]=Negozio di app
+Name[de]=App Store
+Name[pl]=Sklep z aplikacjami
+Name[ja]=アプリストア
+Name[en]=App Store
+Comment=Applications, pilotes et mises à jour au même endroit
+Comment[pt_BR]=Aplicativos, drivers e atualizações no mesmo lugar
+Comment[en]=Apps, drivers and updates in one place
+Exec=/usr/local/bin/pou-boutique %u
+Icon=system-software-install
+Categories=System;PackageManager;
+Keywords=store;boutique;apps;install;update;loja;

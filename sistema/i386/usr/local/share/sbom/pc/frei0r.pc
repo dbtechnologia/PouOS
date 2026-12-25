@@ -1,0 +1,12 @@
+pkgversion=3.8.0
+origin=graphics/frei0r
+
+Name: frei0r
+Description: Minimalistic plugin API for video effects
+Version: 3.8.0
+License: GPLv2+
+Maintainer: jhale@FreeBSD.org
+URL: https://frei0r.dyne.org/
+Source: https://codeload.github.com/dyne/frei0r/tar.gz/v3.8.0?dummy=/dyne-frei0r-v3.8.0_GH0.tar.gz
+FreeBSD-Pkgversion: 3.8.0
+FreeBSD-Origin: graphics/frei0r

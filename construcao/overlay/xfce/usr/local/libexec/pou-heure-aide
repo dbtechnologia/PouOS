@@ -1,0 +1,22 @@
+#!/bin/sh
+# pouOS Légère — date, heure et fuseau horaire (appelé par Réglages Système > Date et heure via doas).
+#   pou-heure-aide ntp on|off | date AAAAMMJJhhmm | fuseau Region/Ville
+# Entrées vérifiées : rien d'autre que ces trois opérations n'est possible.
+case "$1" in
+ntp)
+	case "$2" in
+	on)  sysrc ntpd_enable=YES ntpd_sync_on_start=YES >/dev/null && { service ntpd restart >/dev/null 2>&1 || service ntpd start >/dev/null 2>&1; true; } ;;
+	off) sysrc ntpd_enable=NO >/dev/null && { service ntpd onestop >/dev/null 2>&1; true; } ;;
+	*) exit 2 ;;
+	esac ;;
+date)
+	echo "$2" | grep -qE '^[0-9]{12}$' || exit 2
+	date "$2" >/dev/null ;;
+fuseau)
+	z="$2"
+	case "$z" in ''|*..*|/*|*[!A-Za-z0-9_/+-]*) exit 2 ;; esac
+	[ -f "/usr/share/zoneinfo/$z" ] || exit 2
+	cp "/usr/share/zoneinfo/$z" /etc/localtime && echo "$z" > /var/db/zoneinfo ;;
+*)
+	echo "usage : pou-heure-aide ntp on|off | date AAAAMMJJhhmm | fuseau Region/Ville" >&2; exit 2 ;;
+esac

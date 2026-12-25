@@ -1,0 +1,16 @@
+{
+ "KPlugin": {
+  "Id": "pouOS-Dynamique-Cascade",
+  "Name": "Cascade (dynamique)",
+  "Authors": [
+   {
+    "Name": "Krystian Zajdel (fond « Next » de KDE)"
+   },
+   {
+    "Name": "Projet pouOS (version dynamique)"
+   }
+  ],
+  "License": "CC-BY-SA-4.0"
+ },
+ "X-pouOS-Dynamique": "Cascade"
+}

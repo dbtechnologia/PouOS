@@ -1,0 +1,3 @@
+#!/bin/sh
+# pouOS : redémarrer (appelé par ConsoleKit).
+exec /sbin/shutdown -r now "pouOS : redémarrage"

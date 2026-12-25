@@ -1,0 +1,6 @@
+#!/bin/sh
+# pouOS — un seul panneau de réglages : « systemsettings » sans argument ouvre Réglages pouOS (qui contient tout,
+# y compris la liste complète KDE). Avec un module (kcm_xxx), ouvre ce module KDE. Le vrai binaire est déplacé.
+REEL=/usr/local/libexec/systemsettings-reel
+if [ "$#" -eq 0 ] && [ -z "$POU_TOUT" ]; then exec /usr/local/bin/pou-reglages; fi
+exec "$REEL" "$@"

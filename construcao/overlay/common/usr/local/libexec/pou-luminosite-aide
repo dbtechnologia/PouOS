@@ -1,0 +1,41 @@
+#!/bin/sh
+# pouOS — brilho da tela (teclas de brilho, Ajustes), via doas.
+#   plus | moins | lire | regler N(0-100)      -> imprime o nível (0-100)
+# 1) backlight(8) : Intel/AMD com drm-kmod e telas com controle de luz de fundo ;
+# 2) ACPI (acpi_video) : a maioria dos notebooks antigos (Dell, HP, Lenovo…) ;
+# 3) nenhum dos dois : o brilho é controlado só pelo firmware (tecla Fn tratada pelo próprio PC).
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin
+PASSO=10
+acao=${1:-lire}; val=${2:-}
+case "$acao" in plus|moins|lire|regler) ;; *) echo "usage : pou-luminosite-aide plus|moins|lire|regler N"; exit 2 ;; esac
+case "$val" in ''|*[!0-9]*) val=50 ;; esac
+[ "$val" -gt 100 ] && val=100
+
+if ls /dev/backlight/* >/dev/null 2>&1; then
+  case "$acao" in
+    plus) backlight incr $PASSO >/dev/null 2>&1 ;;
+    moins) n=$(backlight -q 2>/dev/null || echo 50); [ "$n" -gt $((PASSO + 5)) ] && backlight decr $PASSO >/dev/null 2>&1 || backlight 5 >/dev/null 2>&1 ;;
+    regler) [ "$val" -lt 5 ] && val=5; backlight "$val" >/dev/null 2>&1 ;;
+  esac
+  backlight -q 2>/dev/null && exit 0
+fi
+
+kldstat -q -m acpi_video 2>/dev/null || kldload -n acpi_video 2>/dev/null
+for o in $(sysctl -N hw.acpi.video 2>/dev/null | grep '\.brightness$'); do
+  niveaux=$(sysctl -n "${o%.brightness}.levels" 2>/dev/null | tr ' ' '\n' | sort -n -u | tr '\n' ' ')
+  cur=$(sysctl -n "$o")
+  [ -n "$niveaux" ] || continue
+  set -- $niveaux
+  min=$1; for x; do max=$x; done
+  case "$acao" in
+    plus) for x in $niveaux; do [ "$x" -gt "$cur" ] && { sysctl -q "$o=$x" >/dev/null; break; }; done ;;
+    moins) prev=""; for x in $niveaux; do [ "$x" -lt "$cur" ] && prev=$x; done; [ -n "$prev" ] && sysctl -q "$o=$prev" >/dev/null ;;
+    regler) cible=$(( min + (max - min) * val / 100 )); best=$min
+            for x in $niveaux; do [ "$x" -le "$cible" ] && best=$x; done; sysctl -q "$o=$best" >/dev/null ;;
+  esac
+  cur=$(sysctl -n "$o")
+  [ "$max" -gt "$min" ] && echo $(( (cur - min) * 100 / (max - min) )) || echo "$cur"
+  exit 0
+done
+echo "firmware"
+exit 0

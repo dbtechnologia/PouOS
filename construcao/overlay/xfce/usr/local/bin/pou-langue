@@ -1,0 +1,50 @@
+#!/bin/sh
+# pouOS — change la langue de TOUT le système, comme le choix du menu de démarrage.
+#   pou-langue <fr|ptbr|pt|es|it|de|pl|ja|en> [--sans-session]
+# Applique : classe de connexion + clavier console/X11 (via pou-langue-appliquer), réglages de la session
+# (LANG, LANGUAGE, formats, disposition du clavier), puis rouvre la session pour que TOUT passe dans la
+# nouvelle langue (Live : la session se rouvre toute seule ; système installé : retour à l'écran de connexion).
+code="$1"
+case "$code" in
+fr)   loc=fr_FR.UTF-8; lng=fr;       xkb=fr ;;
+ptbr) loc=pt_BR.UTF-8; lng=pt_BR:pt; xkb=br ;;
+pt)   loc=pt_PT.UTF-8; lng=pt_PT:pt; xkb=pt ;;
+es)   loc=es_ES.UTF-8; lng=es;       xkb=es ;;
+it)   loc=it_IT.UTF-8; lng=it;       xkb=it ;;
+de)   loc=de_DE.UTF-8; lng=de;       xkb=de ;;
+pl)   loc=pl_PL.UTF-8; lng=pl;       xkb=pl ;;
+ja)   loc=ja_JP.UTF-8; lng=ja;       xkb=jp ;;
+en)   loc=en_US.UTF-8; lng=en_US:en; xkb=us ;;
+*)    echo "usage : pou-langue fr|ptbr|pt|es|it|de|pl|ja|en [--sans-session]" >&2; exit 2 ;;
+esac
+CFG="$HOME/.config"
+mkdir -p "$CFG/pou" "$CFG/plasma-workspace/env"
+# 1) Système : classe de connexion, clavier console et X11 (sans mot de passe en Live ; règle doas pour les administrateurs)
+doas -n /usr/local/libexec/pou-langue-appliquer "$code" >/dev/null 2>&1 || echo "$(date) pou-langue-appliquer a échoué ($code)" >> "$CFG/pou/langue.log"
+# 2) Session : variables lues par Plasma au démarrage + réglages régionaux de KDE
+cat > "$CFG/plasma-workspace/env/pou-langue.sh" <<EOF
+# pouOS — langue de la session (écrit par pou-langue, ne pas modifier)
+export LANG=$loc
+export LANGUAGE=$lng
+unset LC_ALL
+EOF
+if [ -x /usr/local/bin/plasmashell ]; then
+K=kwriteconfig6
+$K --file plasma-localerc --group Formats --key LANG "$loc"
+$K --file plasma-localerc --group Translations --key LANGUAGE "$lng"
+$K --file kxkbrc --group Layout --key LayoutList "$xkb"
+$K --file kxkbrc --group Layout --key Use true
+else
+# Édition Légère (Xfce) : langue retenue par l'écran de connexion (LightDM) et disposition du clavier Xfce ;
+# ~/.config/plasma-workspace/env est aussi lu par la session Xfce (/usr/local/etc/xprofile).
+printf '[Desktop]\nLanguage=%s\n' "$loc" > "$HOME/.dmrc"
+xfconf-query -c keyboard-layout -p /Default/XkbDisable -n -t bool -s false 2>/dev/null
+xfconf-query -c keyboard-layout -p /Default/XkbLayout -n -t string -s "$xkb" 2>/dev/null
+fi
+setxkbmap "$xkb" 2>/dev/null
+echo "$code" > "$CFG/pou/langue"
+[ "$2" = "--sans-session" ] && exit 0
+# 3) Tout passe dans la nouvelle langue : la session est rouverte
+( sleep 1; qdbus6 org.kde.Shutdown /Shutdown logout >/dev/null 2>&1 || pkill -TERM -u "$(id -u)" startplasma-x11 2>/dev/null \
+    || xfce4-session-logout --logout --fast >/dev/null 2>&1 ) &
+exit 0

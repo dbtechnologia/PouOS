@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Installer pouOS
+Name[pt_BR]=Instalar o pouOS
+Name[pt]=Instalar o pouOS
+Name[es]=Instalar pouOS
+Name[it]=Installa pouOS
+Name[de]=pouOS installieren
+Name[pl]=Zainstaluj pouOS
+Name[en]=Install pouOS
+Comment=Installer pouOS sur cet ordinateur
+Comment[pt_BR]=Instalar o pouOS neste computador
+Exec=/usr/local/bin/pouos-assistant --installer
+Icon=system-software-install
+Categories=System;

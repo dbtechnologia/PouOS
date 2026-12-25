@@ -1,0 +1,109 @@
+[Desktop Entry]
+Type=Application
+Exec=/usr/local/bin/pou-sessao
+Icon=system-shutdown
+Terminal=false
+Categories=System;Utility;
+Keywords=logout;lock;hibernate;sleep;restart;shutdown;switch;sair;sessao;hibernar;
+StartupNotify=false
+Actions=verrouiller;changer;deconnecter;veille;hiberner;redemarrer;eteindre;
+Name=Session
+Name[pt_BR]=Sessão
+Name[pt]=Sessão
+Name[es]=Sesión
+Name[it]=Sessione
+Name[de]=Sitzung
+Name[pl]=Sesja
+Name[ja]=セッション
+Name[en]=Session
+
+[Desktop Action verrouiller]
+Exec=/usr/local/bin/pou-sessao verrouiller
+Icon=system-lock-screen
+Name=Verrouiller
+Name[pt_BR]=Bloquear
+Name[pt]=Bloquear
+Name[es]=Bloquear
+Name[it]=Blocca
+Name[de]=Sperren
+Name[pl]=Zablokuj
+Name[ja]=ロック
+Name[en]=Lock
+
+[Desktop Action changer]
+Exec=/usr/local/bin/pou-sessao changer
+Icon=system-switch-user
+Name=Changer d'utilisateur
+Name[pt_BR]=Trocar de usuário
+Name[pt]=Mudar de utilizador
+Name[es]=Cambiar de usuario
+Name[it]=Cambia utente
+Name[de]=Benutzer wechseln
+Name[pl]=Przełącz użytkownika
+Name[ja]=ユーザを切り替え
+Name[en]=Switch user
+
+[Desktop Action deconnecter]
+Exec=/usr/local/bin/pou-sessao deconnecter
+Icon=system-log-out
+Name=Fermer la session
+Name[pt_BR]=Sair da sessão
+Name[pt]=Terminar sessão
+Name[es]=Cerrar sesión
+Name[it]=Esci
+Name[de]=Abmelden
+Name[pl]=Wyloguj
+Name[ja]=ログアウト
+Name[en]=Log out
+
+[Desktop Action veille]
+Exec=/usr/local/bin/pou-sessao veille
+Icon=system-suspend
+Name=Suspendre
+Name[pt_BR]=Suspender
+Name[pt]=Suspender
+Name[es]=Suspender
+Name[it]=Sospendi
+Name[de]=Bereitschaft
+Name[pl]=Uśpij
+Name[ja]=スリープ
+Name[en]=Sleep
+
+[Desktop Action hiberner]
+Exec=/usr/local/bin/pou-sessao hiberner
+Icon=system-suspend-hibernate
+Name=Hiberner
+Name[pt_BR]=Hibernar
+Name[pt]=Hibernar
+Name[es]=Hibernar
+Name[it]=Iberna
+Name[de]=Ruhezustand
+Name[pl]=Hibernuj
+Name[ja]=ハイバネート
+Name[en]=Hibernate
+
+[Desktop Action redemarrer]
+Exec=/usr/local/bin/pou-sessao redemarrer
+Icon=system-reboot
+Name=Redémarrer
+Name[pt_BR]=Reiniciar
+Name[pt]=Reiniciar
+Name[es]=Reiniciar
+Name[it]=Riavvia
+Name[de]=Neu starten
+Name[pl]=Uruchom ponownie
+Name[ja]=再起動
+Name[en]=Restart
+
+[Desktop Action eteindre]
+Exec=/usr/local/bin/pou-sessao eteindre
+Icon=system-shutdown
+Name=Éteindre
+Name[pt_BR]=Desligar
+Name[pt]=Desligar
+Name[es]=Apagar
+Name[it]=Spegni
+Name[de]=Ausschalten
+Name[pl]=Wyłącz
+Name[ja]=シャットダウン
+Name[en]=Shut down

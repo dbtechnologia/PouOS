@@ -1,0 +1,12 @@
+{
+ "KPlugin": {
+  "Id": "pouOS-Foret-Brume",
+  "Name": "Forêt Brume",
+  "Authors": [
+   {
+    "Name": "Projet pouOS"
+   }
+  ],
+  "License": "CC0-1.0"
+ }
+}

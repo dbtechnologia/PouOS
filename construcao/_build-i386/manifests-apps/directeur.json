@@ -1,0 +1,262 @@
+{
+ "name": "directeur",
+ "origin": "multimedia/directeur",
+ "version": "0.5.0",
+ "comment": "Editor de vídeo não linear, livre e leve",
+ "desc": "Directeur: editor de vídeo com linha do tempo, cortes, transições, títulos e exportação.",
+ "maintainer": "directeur@localhost",
+ "www": "https://example.invalid/directeur",
+ "abi": "FreeBSD:14:i386",
+ "arch": "FreeBSD:14:i386",
+ "prefix": "/usr/local",
+ "flatsize": 807874,
+ "licenselogic": "single",
+ "licenses": [
+  "GPLv3"
+ ],
+ "categories": [
+  "multimedia"
+ ],
+ "deps": {
+  "py312-qt5-pyqt": {
+   "origin": "devel/py-qt5-pyqt",
+   "version": "5.15.11_2"
+  },
+  "py312-numpy": {
+   "origin": "math/py-numpy",
+   "version": "2.4.6_2,1"
+  },
+  "qt5-multimedia": {
+   "origin": "multimedia/qt5-multimedia",
+   "version": "5.15.19p2"
+  },
+  "ffmpeg": {
+   "origin": "multimedia/ffmpeg",
+   "version": "9.0.2_2,1"
+  },
+  "gstreamer1-plugins-good": {
+   "origin": "multimedia/gstreamer1-plugins-good",
+   "version": "1.28.9"
+  },
+  "gstreamer1-plugins-bad": {
+   "origin": "multimedia/gstreamer1-plugins-bad",
+   "version": "1.28.9"
+  },
+  "gstreamer1-libav": {
+   "origin": "multimedia/gstreamer1-libav",
+   "version": "1.28.9"
+  },
+  "shared-mime-info": {
+   "origin": "misc/shared-mime-info",
+   "version": "2.4_2"
+  },
+  "desktop-file-utils": {
+   "origin": "devel/desktop-file-utils",
+   "version": "0.28"
+  },
+  "python312": {
+   "origin": "lang/python312",
+   "version": "3.12.16_1"
+  }
+ },
+ "files": {
+  "/usr/local/share/directeur/directeur/srt.py": {
+   "sum": "65d44385b71e73b06e7f5e14872c56ccfe8a10bcf887230fc1fe4dd6c2be8dac",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/model.py": {
+   "sum": "fa15d479ed4850517d90b038675ac268788241cf3ccf7398815866d5a4af5a49",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/mainwindow.py": {
+   "sum": "9c36e3dd400f3edb00ca8f0df6387f3e3044700a6d992f20b9acb0980861e3f7",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/preview.py": {
+   "sum": "d94643b19d37c7a7feca82a2fbb51ce323de3463cc0884648e07ccc89588585a",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/render.py": {
+   "sum": "1c12d4a1bdf42c0f672706800e68af6b296d50944751a6eb5ac9066709173213",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/previewcache.py": {
+   "sum": "a6660320ad2cd64b49541cf67a1b3e5df631cb307682e524d0b953b01db5e1f9",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/__init__.py": {
+   "sum": "ad8b2b9bcbabe95de1302efcdc459ecaf4379ab86412ce6ec6355a3aac174f4c",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/media.py": {
+   "sum": "002a04ee2a3539b58907a2ffa1a2a0c8801d5dceeb95329f7859880f31c7e2aa",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/widgets.py": {
+   "sum": "5cb723ce0c972995063f1054d2eefae25a90122646292a51c3b18ce79ee6d724",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/titles.py": {
+   "sum": "0dacc95a25feb37cdb39874ca82ee093dfcf3746b6365b7a854a4fd97bde7bd0",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/timeline.py": {
+   "sum": "1f5df1c9a1c10463eb9b401e759e15ea1310c329032a2d35f52acb0ee4f291fc",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/__main__.py": {
+   "sum": "32f5ec33c2bf7dc69c69faf8b1d56387ba001689bf4408717806428818cf1f62",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/directeur.svg": {
+   "sum": "5250fa969bd000a578b13e3fa9e633355feacac89460ba7aad0d4d1c59b9dee9",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/analysis.py": {
+   "sum": "ed625d376150ff150e950fd1b650c24c7df46fd12a1a37b8c522bc09b1e4518e",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/__pycache__/previewcache.cpython-313.pyc": {
+   "sum": "9d3437f81bf478ae6fe9fd75c7cc208f99432fb177aa5ba7358476e6992f1a5f",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/__pycache__/titles.cpython-313.pyc": {
+   "sum": "97cb2fb9b626432629c39e4fe190452ab7dd4b6350c6387df320e1fbb8dd6151",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/__pycache__/timeline.cpython-313.pyc": {
+   "sum": "13f083d60c0599ddf2bb579bf84d93060175bec70db305841093403db5f00700",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/__pycache__/preview.cpython-313.pyc": {
+   "sum": "ea99f149c9cb9f9347cd198cc2651b37da3addae8098dc6076d3b37b9c18e4af",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/__pycache__/mainwindow.cpython-313.pyc": {
+   "sum": "2cbba84efff1114a232681d96a19210b5f4b5392b77643ba8fd8844574ff3c43",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/__pycache__/__main__.cpython-313.pyc": {
+   "sum": "abb1313842b7208c95ff9cab4b92e92a736e9593c0dfc5ce5431fb48b40d0fef",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/__pycache__/media.cpython-313.pyc": {
+   "sum": "aa63cd363fc9b2fcdf18cb53cd22ae1fa652cc70110ada16d1ab5fca19407b7c",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/__pycache__/srt.cpython-313.pyc": {
+   "sum": "7bc765e79f9e1beb8a889e4119e0c8fb6aa4bb8157a466ce4d0d7cf86d5e887a",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/__pycache__/model.cpython-313.pyc": {
+   "sum": "74cacaeb34c7f980d504ff3e4c8752a862a41595b5f4a427f834feef297a2685",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/__pycache__/analysis.cpython-313.pyc": {
+   "sum": "4bf5ce494726fea867b6834e0b292f003b847435b501119cb7d840b379a7f1f6",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/__pycache__/__init__.cpython-313.pyc": {
+   "sum": "106586ef94b7e8d13ca39fb4e70c62c485ed35a871cf2cef332dfe5719716a35",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/__pycache__/widgets.cpython-313.pyc": {
+   "sum": "cab28e6b1e494dd8f0c53d532c044e23fb880bceebd817cfee1be1d86cb0e658",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/directeur/directeur/__pycache__/render.cpython-313.pyc": {
+   "sum": "cc431483cae9c22f7c65ac7bedfb88bb01b49e4d11a4493cbe5bfd9133ca2c72",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/icons/hicolor/scalable/apps/directeur.svg": {
+   "sum": "5250fa969bd000a578b13e3fa9e633355feacac89460ba7aad0d4d1c59b9dee9",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/mime/packages/directeur.xml": {
+   "sum": "038749b5b5337f66a50d86db7dfced83d1b3e7a0e352f8d091542d31858031fd",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/share/applications/directeur.desktop": {
+   "sum": "e900c0a6d8ca6e61f9aadacd1a2e767b43fc1e00983bdb083e97de8cd4a9c3f7",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0644"
+  },
+  "/usr/local/bin/directeur": {
+   "sum": "499368152c1f42a8f18895c279f579bd5ce7fecb15fe24ad836399f95414d1e2",
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0755"
+  }
+ },
+ "directories": {
+  "/usr/local/share/directeur": {
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0755"
+  },
+  "/usr/local/share/directeur/directeur": {
+   "uname": "root",
+   "gname": "wheel",
+   "perm": "0755"
+  }
+ }
+}

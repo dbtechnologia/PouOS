@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Exec=pou-reglages wifi
+Icon=network-wireless
+Terminal=false
+Categories=Settings;Network;
+StartupWMClass=pou-reglages
+Name=Wi-Fi & Network
+Name[fr]=Wi-Fi et réseau
+Name[pt_BR]=Wi-Fi e rede
+Name[pt]=Wi-Fi e rede
+Name[es]=Wi-Fi y red
+Name[it]=Wi-Fi e rete
+Name[de]=WLAN & Netzwerk
+Name[pl]=Wi-Fi i sieć
+Name[ja]=Wi-Fiとネットワーク
+Keywords=wifi;wi-fi;wlan;network;internet;bluetooth;vpn;ethernet;

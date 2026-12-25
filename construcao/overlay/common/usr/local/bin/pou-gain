@@ -1,0 +1,224 @@
+#!/usr/local/bin/python3.12
+"""pou-gain — MESURE le gain réel de chaque couche de pouOS sur CETTE machine (comparaison avec / sans).
+
+  pou-gain eau | canivete | flacon | gouverneur | tout   -> écrit ~/.config/pou/gain.json et affiche le JSON
+  pou-gain lire                                          -> dernier résultat enregistré
+
+Chaque résultat porte la date et le modèle de la machine. Rien n'est estimé : si un test ne peut pas
+tourner ici (pas d'écran, pas de couche Linux...), il est marqué "indisponible" au lieu d'inventer un chiffre.
+"""
+import json, os, re, statistics, subprocess, sys, tempfile, time
+
+SORTIE = os.path.expanduser("~/.config/pou/gain.json")
+GOUV_CONF = "/var/db/pou/gouverneur.conf"
+
+
+def sh(cmd, t=60, env=None):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=t, env=env)
+        return r.returncode, r.stdout + r.stderr
+    except (OSError, subprocess.TimeoutExpired):
+        return 1, ""
+
+
+def chrono(cmd, t=60, env=None):
+    t0 = time.perf_counter(); rc, _ = sh(cmd, t, env)
+    return (time.perf_counter() - t0) if rc == 0 else None
+
+
+def med(xs):
+    xs = [x for x in xs if x is not None]
+    return statistics.median(xs) if xs else None
+
+
+def ligne(cle, sans, avec, unite, mieux="bas"):
+    """gain_pct > 0 = la couche améliore (plus vite / plus d'images par seconde)."""
+    g = None
+    if sans and avec:
+        g = (sans - avec) / sans * 100 if mieux == "bas" else (avec - sans) / sans * 100
+    return {"cle": cle, "sans": sans, "avec": avec, "unite": unite, "gain_pct": None if g is None else round(g, 1)}
+
+
+def indispo(raison):
+    return {"disponible": False, "raison": raison, "lignes": []}
+
+
+# ---------------------------------------------------------------- Eau : chaîne graphique accélérée contre rendu logiciel
+def fps(env):
+    out = ""
+    try:
+        p = subprocess.run(["timeout", "6", "glxgears"], capture_output=True, text=True, env=env, timeout=12)
+        out = p.stdout + p.stderr
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    v = [float(x) for x in re.findall(r"= ([0-9.]+) FPS", out)]
+    return v[-1] if v else None
+
+
+def test_eau():
+    if not os.environ.get("DISPLAY"):
+        return indispo("pas d'écran (DISPLAY) : lancer depuis la session graphique")
+    if not any(os.access(os.path.join(d, "glxgears"), os.X_OK) for d in os.environ["PATH"].split(":")):
+        return indispo("glxgears (mesa-demos) absent")
+    env = dict(os.environ)
+    avec = med([fps(env) for _ in range(2)])
+    logi = dict(env, LIBGL_ALWAYS_SOFTWARE="1", GALLIUM_DRIVER="llvmpipe")
+    sans = med([fps(logi) for _ in range(2)])
+    if not avec or not sans:
+        return indispo("glxgears n'a pas produit de mesure")
+    return {"disponible": True, "lignes": [ligne("fps", sans, avec, "FPS", "haut")],
+            "methode": "glxgears : chaîne Eau (pilote matériel) contre rendu logiciel llvmpipe"}
+
+
+# ---------------------------------------------------------------- Canivete : coût du routage vers la couche Linux
+def test_canivete():
+    compat = "/compat/debian"
+    if not os.path.exists(compat + "/bin/true") and not os.path.exists(compat + "/usr/bin/true"):
+        return indispo("couche Linux non préparée (Réglages → Canivete → Préparer)")
+    vrai = "/bin/true" if os.path.exists(compat + "/bin/true") else "/usr/bin/true"
+    direct = med([chrono(["chroot", compat, vrai]) for _ in range(7)])
+    via = med([chrono(["/usr/local/bin/pou-canivete", "lancer-linux", "true"]) for _ in range(7)])
+    ident = med([chrono(["/usr/local/bin/pou-canivete", "identifier", compat + vrai]) for _ in range(7)])
+    if direct is None or via is None:
+        return indispo("lancement Linux impossible ici (droits ou couche incomplète)")
+    ms = lambda x: None if x is None else round(x * 1000, 1)
+    return {"disponible": True, "lignes": [
+        {"cle": "demarrage_linux", "sans": ms(direct), "avec": ms(via), "unite": "ms", "gain_pct": None},
+        {"cle": "identification", "sans": None, "avec": ms(ident), "unite": "ms", "gain_pct": None}],
+        "methode": "démarrage d'un programme Linux : direct (chroot à la main) contre via Canivete. Il n'y a pas de « sans Canivete » pour un programme Linux/Windows : sans lui il ne démarre pas ; on mesure donc le surcoût du routage automatique."}
+
+
+# ---------------------------------------------------------------- Flacon : réserve sur le stockage (swap compressé)
+def test_flacon():
+    rc, out = sh(["/usr/local/bin/pou-couches", "flacon"], 20)
+    try:
+        f = json.loads(out)
+    except ValueError:
+        return indispo("lecture du Flacon impossible")
+    if not f.get("actif"):
+        return indispo("Flacon inactif sur ce démarrage")
+    rc, vm = sh(["sysctl", "-n", "hw.physmem", "vm.stats.vm.v_free_count", "hw.pagesize"])
+    try:
+        phys, libres, page = [int(x) for x in vm.split()]
+    except ValueError:
+        return indispo("mémoire illisible")
+    libre_mo = libres * page // (1 << 20)
+    marge = min(200, max(0, f["reserve_mo"] - f["utilise_mo"]) // 2)
+    if marge < 50:
+        return indispo("réserve Flacon presque pleine : test annulé pour ne pas risquer le système")
+    cible = libre_mo + marge
+    code = ("import time;n=%d*1048576;t=time.perf_counter();b=bytearray(n)\n"
+            "for i in range(0,n,4096): b[i]=1\n"
+            "t1=time.perf_counter()\n"
+            "s=0\n"
+            "for i in range(0,n,4096): s+=b[i]\n"
+            "print(t1-t,time.perf_counter()-t1)") % cible
+    p = subprocess.run(["python3.12", "-c", code], capture_output=True, text=True, timeout=180)
+    try:
+        ecr, lec = [float(x) for x in p.stdout.split()]
+    except ValueError:
+        return indispo("le test mémoire a été interrompu (mémoire insuffisante) : le système est resté intact")
+    f2 = json.loads(sh(["/usr/local/bin/pou-couches", "flacon"], 20)[1])
+    eco = round(f2["utilise_mo"] * max(0.0, f2["compression"] - 1) , 1) if f2["compression"] > 1 else 0.0
+    return {"disponible": True, "lignes": [
+        {"cle": "capacite", "sans": libre_mo, "avec": cible, "unite": "Mo", "gain_pct": round(marge / max(libre_mo, 1) * 100, 1)},
+        {"cle": "debit_ecriture", "sans": None, "avec": round(cible / ecr, 1), "unite": "Mo/s", "gain_pct": None},
+        {"cle": "debit_lecture", "sans": None, "avec": round(cible / lec, 1), "unite": "Mo/s", "gain_pct": None},
+        {"cle": "octets_economises", "sans": None, "avec": eco, "unite": "Mo", "gain_pct": None}],
+        "methode": "un programme a utilisé plus de mémoire que la RAM libre grâce au Flacon. Sans lui il serait tué par manque de mémoire : le test sans Flacon n'est volontairement pas lancé (il pourrait fermer vos applications). Compression réelle : x%.2f" % f2["compression"]}
+
+
+# ---------------------------------------------------------------- Gouverneur : mode auto contre mode désactivé
+def charge():
+    t0 = time.perf_counter()
+    s = 0
+    for i in range(2_500_000):
+        s += i * i % 7
+    cpu = time.perf_counter() - t0
+    d = tempfile.mkdtemp(prefix="pou-gain-")
+    f = os.path.join(d, "x"); blob = os.urandom(1 << 20)
+    t0 = time.perf_counter()
+    with open(f, "wb") as o:
+        for _ in range(48):
+            o.write(blob)
+        o.flush(); os.fsync(o.fileno())
+    ecr = time.perf_counter() - t0
+    t0 = time.perf_counter()
+    with open(f, "rb") as i:
+        while i.read(1 << 20):
+            pass
+    lec = time.perf_counter() - t0
+    try:
+        os.remove(f); os.rmdir(d)
+    except OSError:
+        pass
+    return cpu, ecr, lec
+
+
+def mode_actuel():
+    try:
+        for l in open(GOUV_CONF):
+            if l.startswith("mode="):
+                return l.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    return "auto"
+
+
+def test_gouverneur():
+    if not os.path.exists("/usr/local/sbin/pou-gouverneur"):
+        return indispo("Gouverneur absent")
+    avant = mode_actuel()
+    res = {"off": [], "auto": []}
+    try:
+        for tour in range(3):
+            for m in (("off", "auto") if tour % 2 == 0 else ("auto", "off")):
+                rc, _ = sh(["doas", "/usr/local/sbin/pou-gouverneur", "mode", m], 15)
+                if rc != 0:
+                    return indispo("changement de mode refusé (doas)")
+                time.sleep(6)
+                res[m].append(charge())
+    finally:
+        sh(["doas", "/usr/local/sbin/pou-gouverneur", "mode", avant], 15)
+    col = lambda m, i: med([r[i] for r in res[m]])
+    return {"disponible": True, "lignes": [ligne("calcul", col("off", 0), col("auto", 0), "s"),
+                                           ligne("ecriture", col("off", 1), col("auto", 1), "s"),
+                                           ligne("lecture", col("off", 2), col("auto", 2), "s")],
+            "methode": "même charge (calcul, écriture 48 Mo avec fsync, lecture) en mode Gouverneur désactivé puis automatique, 3 tours alternés, médiane. Mode d'origine rétabli (%s)." % avant}
+
+
+TESTS = {"eau": test_eau, "canivete": test_canivete, "flacon": test_flacon, "gouverneur": test_gouverneur}
+
+
+def lire():
+    try:
+        return json.load(open(SORTIE))
+    except (OSError, ValueError):
+        return {}
+
+
+def main(a):
+    if len(a) < 2:
+        print(__doc__); return 1
+    if a[1] == "lire":
+        print(json.dumps(lire(), ensure_ascii=False)); return 0
+    noms = list(TESTS) if a[1] == "tout" else [a[1]]
+    if any(n not in TESTS for n in noms):
+        print(__doc__); return 1
+    d = lire()
+    rc, modele = sh(["sysctl", "-n", "hw.model"], 5)
+    for n in noms:
+        try:
+            r = TESTS[n]()
+        except Exception as e:  # un test qui échoue ne doit jamais inventer de chiffre
+            r = indispo("erreur : %s" % e)
+        r["date"] = time.strftime("%Y-%m-%d %H:%M"); r["machine"] = modele.strip() if rc == 0 else os.uname().nodename
+        d[n] = r
+    os.makedirs(os.path.dirname(SORTIE), exist_ok=True)
+    json.dump(d, open(SORTIE, "w"), ensure_ascii=False, indent=1)
+    print(json.dumps(d, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

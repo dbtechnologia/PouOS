@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Forcer à quitter
+Name[pt_BR]=Forçar Encerrar
+Name[en]=Force Quit
+Exec=/usr/local/bin/pou-forcer
+Icon=process-stop
+Categories=System;

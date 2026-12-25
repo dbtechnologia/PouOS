@@ -1,0 +1,12 @@
+{
+ "KPlugin": {
+  "Id": "pouOS-Glacier-Lumière",
+  "Name": "Glacier Lumière",
+  "Authors": [
+   {
+    "Name": "Projet pouOS"
+   }
+  ],
+  "License": "CC0-1.0"
+ }
+}

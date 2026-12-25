@@ -1,0 +1,66 @@
+#!/bin/sh
+# pouOS — réglage dynamique du Wi-Fi selon le signal réel (lancé toutes les 5 s par pou-hotplug-boucle).
+# Rien ici n'augmente la puissance d'émission ni le gain de l'antenne (limites du matériel et de la loi) : on ne
+# touche qu'à des réglages logiciels réversibles.
+# Système de correction (tout est logiciel et réversible) :
+#   1. tendance : moyenne glissante des 6 dernières mesures (30 s) ; si le signal baisse vite (la source s'éloigne),
+#      la recherche d'un meilleur point d'accès commence avant que le signal ne devienne faible ;
+#   2. qualité réelle : un ping vers la passerelle toutes les 10 s ; si la liaison semble bonne mais que les paquets
+#      se perdent 3 fois de suite, le Wi-Fi se réassocie (au plus une fois toutes les 2 minutes) ;
+#   3. latence : économie d'énergie du radio coupée dès que le signal est faible ou instable.
+#   signal faible (<= -72 dBm) : économie d'énergie du radio coupée (moins de latence et de coupures),
+#                                recherche en arrière-plan plus fréquente (le roaming trouve un meilleur point d'accès)
+#   signal revenu (>= -66 dBm) : valeurs normales rétablies (économie d'énergie seulement sur batterie)
+IF=wlan0
+E=/var/run/pou-antenne
+mkdir -p "$E"
+log() { echo "$(date '+%F %T') $*" >> /var/log/pou-antenne.log; }
+ifconfig "$IF" >/dev/null 2>&1 || exit 0
+if ! ifconfig "$IF" 2>/dev/null | grep -q 'status: associated'; then
+  rm -f "$E/faible" "$E/dbm" "$E/histo" "$E/pertes"; exit 0
+fi
+dbm="$(ifconfig -v "$IF" list sta 2>/dev/null | awk 'NR==1 {for (i = 1; i <= NF; i++) if ($i == "DBM") c = i; next} c && NR == 2 {print $c; exit}')"
+case "$dbm" in
+  -[0-9]*) ;;
+  *) dbm="$(wpa_cli -i "$IF" signal_poll 2>/dev/null | sed -n 's/^RSSI=//p')" ;;
+esac
+case "$dbm" in -[0-9]*) ;; *) exit 0 ;; esac
+[ "$dbm" -ge -100 ] 2>/dev/null && [ "$dbm" -le -1 ] || exit 0
+echo "$dbm" > "$E/dbm"
+# --- tendance (6 mesures = 30 s) ---
+echo "$dbm" >> "$E/histo"
+tail -n 6 "$E/histo" > "$E/histo.n" 2>/dev/null && mv "$E/histo.n" "$E/histo"
+premier="$(head -n 1 "$E/histo")"
+nb="$(wc -l < "$E/histo" | tr -d ' ')"
+baisse=0
+[ "$nb" -ge 6 ] && [ $((dbm - premier)) -le -8 ] && [ "$dbm" -le -60 ] && baisse=1
+# --- qualité réelle : ping de la passerelle toutes les 10 s ---
+tic="$(cat "$E/tic" 2>/dev/null || echo 0)"; tic=$((tic + 1)); echo "$tic" > "$E/tic"
+if [ $((tic % 2)) -eq 0 ]; then
+  gw="$(route -n get default 2>/dev/null | awk '/gateway:/ {g=$2} /interface:/ {i=$2} END {if (i == "'"$IF"'") print g}')"
+  if [ -n "$gw" ]; then
+    if ping -c 1 -t 2 "$gw" >/dev/null 2>&1; then echo 0 > "$E/pertes"
+    else
+      n="$(cat "$E/pertes" 2>/dev/null || echo 0)"; n=$((n + 1)); echo "$n" > "$E/pertes"
+      maintenant="$(date +%s)"; dernier="$(cat "$E/reassoc" 2>/dev/null || echo 0)"
+      if [ "$n" -ge 3 ] && [ "$dbm" -ge -82 ] && [ $((maintenant - dernier)) -ge 120 ]; then
+        echo "$maintenant" > "$E/reassoc"; echo 0 > "$E/pertes"
+        ifconfig "$IF" -powersave >/dev/null 2>&1
+        wpa_cli -i "$IF" reassociate >/dev/null 2>&1
+        log "liaison bonne ($dbm dBm) mais passerelle muette 3 fois de suite : réassociation du Wi-Fi"
+      fi
+    fi
+  fi
+fi
+if { [ "$dbm" -le -72 ] || [ "$baisse" -eq 1 ]; } && [ ! -f "$E/faible" ]; then
+  touch "$E/faible"
+  ifconfig "$IF" -powersave bgscan bgscanidle 100 bgscanintvl 30 >/dev/null 2>&1
+  if [ "$baisse" -eq 1 ]; then log "signal en baisse rapide ($premier -> $dbm dBm) : recherche anticipée d'un meilleur point d'accès"
+  else log "signal faible ($dbm dBm) : économie d'énergie coupée, recherche d'un meilleur point d'accès activée"; fi
+elif [ "$dbm" -ge -66 ] && [ -f "$E/faible" ]; then
+  rm -f "$E/faible"
+  ifconfig "$IF" bgscanidle 250 bgscanintvl 300 >/dev/null 2>&1
+  [ "$(sysctl -n hw.acpi.acline 2>/dev/null)" = 0 ] && ifconfig "$IF" powersave >/dev/null 2>&1
+  log "signal revenu ($dbm dBm) : réglages normaux"
+fi
+exit 0

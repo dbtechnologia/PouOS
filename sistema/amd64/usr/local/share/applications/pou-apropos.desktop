@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=À propos de ce pouOS
+Name[pt_BR]=Sobre este pouOS
+Name[pt]=Acerca deste pouOS
+Name[es]=Acerca de este pouOS
+Name[it]=Informazioni su questo pouOS
+Name[de]=Über diesen pouOS
+Name[pl]=Ten pouOS
+Name[ja]=このpouOSについて
+Name[en]=About This pouOS
+Exec=/usr/local/bin/pou-apropos
+Icon=/usr/local/share/pou/pou-menu.png
+Categories=System;

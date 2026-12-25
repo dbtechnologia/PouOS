@@ -1,0 +1,30 @@
+#!/bin/sh
+#
+# Rétablit les couleurs de la console si l'interface graphique n'a pas
+# démarré 90 secondes après la fin du démarrage (pour voir les messages et
+# utiliser pou-diagnostic).
+#
+# PROVIDE: pou_console
+# REQUIRE: LOGIN
+# KEYWORD: nojail
+
+. /etc/rc.subr
+
+name="pou_console"
+start_cmd="pou_console_start"
+stop_cmd=":"
+
+pou_console_start()
+{
+	[ -f /var/run/pou-console-masquee ] || return 0
+	(
+		sleep 90
+		if ! pgrep -x Xorg > /dev/null 2>&1; then
+			vidcontrol white black < /dev/ttyv0 > /dev/ttyv0 2>&1
+			printf '\n  pouOS : l interface graphique n a pas demarre.\n  Tapez pou-diagnostic apres connexion, ou redemarrez en \"Video sans echec\".\n\n' > /dev/ttyv0
+		fi
+	) > /dev/null 2>&1 &
+}
+
+load_rc_config $name
+run_rc_command "$1"

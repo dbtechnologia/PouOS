@@ -1,0 +1,12 @@
+{
+ "KPlugin": {
+  "Id": "pouOS-Indigo-Relief",
+  "Name": "Indigo Relief",
+  "Authors": [
+   {
+    "Name": "Projet pouOS"
+   }
+  ],
+  "License": "CC0-1.0"
+ }
+}
