@@ -23,25 +23,31 @@ cp /etc/resolv.conf "$R/etc/"
 log "base $REL instalada: $(du -sh "$R" | cut -f1)"
 
 # 2. pacotes (lista da entrega de 16/12; versões atuais do repositório oficial)
+# instala com o pkg da própria raiz (chroot): o ABI vem dos binários da edição
 export ASSUME_ALWAYS_YES=yes IGNORE_OSVERSION=yes
-P="pkg -o ABI=$ABI -o OSVERSION=$OSV -r $R"
-mkdir -p "$R/usr/local/etc/pkg/repos"
-$P update -f >>"$LOG" 2>&1
-$P rquery -a '%n' | sort -u > /tmp/disp-$ED
+mount -t devfs devfs "$R/dev"
+C="chroot $R env ASSUME_ALWAYS_YES=yes IGNORE_OSVERSION=yes"
+$C /usr/sbin/pkg bootstrap -f -y >>"$LOG" 2>&1
+$C pkg update -f >>"$LOG" 2>&1
+$C pkg rquery -a '%n' | sort -u > /tmp/disp-$ED
 cut -d' ' -f1 "$W/pacotes/$ED.txt" | sort -u > /tmp/quer-$ED
 comm -12 /tmp/quer-$ED /tmp/disp-$ED > /tmp/inst-$ED
 comm -23 /tmp/quer-$ED /tmp/disp-$ED > "$OUT/pacotes-ausentes-$ED.txt"
 log "pacotes: $(wc -l < /tmp/quer-$ED) pedidos, $(wc -l < /tmp/inst-$ED) disponíveis, $(wc -l < "$OUT/pacotes-ausentes-$ED.txt") ausentes (pacotes-ausentes-$ED.txt)"
-# em lotes: um pacote com problema não derruba os outros
+[ -s /tmp/inst-$ED ] || { log "ERRO: nenhum pacote disponível"; exit 1; }
+: > "$OUT/pacotes-falharam-$ED.txt"
 split -l 150 /tmp/inst-$ED /tmp/lote-$ED-
 for l in /tmp/lote-$ED-*; do
-  if ! $P install -y $(cat "$l") >>"$LOG" 2>&1; then
-    log "lote $l falhou; instalando um a um"
-    for n in $(cat "$l"); do $P install -y "$n" >>"$LOG" 2>&1 || echo "$n" >> "$OUT/pacotes-falharam-$ED.txt"; done
+  if ! $C pkg install -y $(cat "$l") >>"$LOG" 2>&1; then
+    log "lote $(basename $l) falhou; instalando um a um"
+    for n in $(cat "$l"); do $C pkg install -y "$n" >>"$LOG" 2>&1 || echo "$n" >> "$OUT/pacotes-falharam-$ED.txt"; done
   fi
 done
-$P clean -a -y >/dev/null 2>&1 || true
-log "pacotes instalados: $($P query -a '%n' | wc -l); tamanho $(du -sh "$R" | cut -f1)"
+$C pkg clean -a -y >/dev/null 2>&1 || true
+N=$($C pkg query -a '%n' | wc -l)
+log "pacotes instalados: $N; falharam: $(wc -l < "$OUT/pacotes-falharam-$ED.txt"); tamanho $(du -sh "$R" | cut -f1)"
+umount "$R/dev"
+[ "$N" -ge $(( $(wc -l < /tmp/quer-$ED) * 9 / 10 )) ] || { log "ERRO: menos de 90% dos pacotes instalados"; FALHA=1; }
 
 # 3. arquivos do pouOS (versão em vigor da ISO de 16/12)
 cp -a "$W/sistema/$ED/." "$R/"
@@ -52,3 +58,4 @@ log "arquivos pouOS aplicados: $(find "$W/sistema/$ED" -type f | wc -l)"
 df -h "$R" | tee -a "$LOG"
 umount "$R"; mdconfig -d -u ${MD#md}
 log "fim $ED"
+[ "${FALHA:-0}" = 0 ]
