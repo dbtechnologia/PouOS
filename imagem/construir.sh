@@ -13,7 +13,7 @@ OUT="$W/saida"; mkdir -p "$OUT"
 LOG="$OUT/relatorio-imagem.txt"; : > "$LOG"
 log() { echo "[$(date +%H:%M:%S)] $*" | tee -a "$LOG"; }
 IMG="$OUT/pouos-1.0.img"
-T32=${T32:-9}; T64=${T64:-22}   # GiB; o espaço livre (zeros) quase não pesa depois do xz
+T32=${T32:-12}; T64=${T64:-24}   # GiB; o espaço livre (zeros) quase não pesa depois do xz
 rm -f "$IMG"; truncate -s $((T32 + T64 + 1))G "$IMG"
 MD=$(mdconfig -a -t vnode -f "$IMG")
 gpart create -s gpt $MD
