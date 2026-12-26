@@ -63,7 +63,7 @@ $C pkg query -a '%n' | sort > /tmp/antes-$ED
 $C pkg install -y cmake >>"$LOG" 2>&1 || log "aviso: cmake indisponível"
 rm -rf "$R/tmp/sinusoidale"; cp -R "$W/apps/sinusoidale-1.4.0" "$R/tmp/sinusoidale"
 # SDK VST3: o FreeBSD usa o mesmo ramo do Linux (só na cópia de compilação; o código em apps/ fica igual)
-sed -i '' 's/(defined (__linux__) \&\& __linux__)$/& || defined (__FreeBSD__)/' \
+sed -i '' 's/(defined (__linux__) [&][&] __linux__)$/& || defined (__FreeBSD__)/' \
   "$R/tmp/sinusoidale/third_party/vst3/pluginterfaces/base/fplatform.h"
 grep -q '__FreeBSD__' "$R/tmp/sinusoidale/third_party/vst3/pluginterfaces/base/fplatform.h" || log "aviso: ajuste VST3/FreeBSD não aplicado"
 if chroot "$R" /bin/sh -c 'cd /tmp/sinusoidale && cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local && cmake --build build -j "$(sysctl -n hw.ncpu)" && cmake --install build && strip /usr/local/bin/sinusoidale' >>"$LOG" 2>&1
