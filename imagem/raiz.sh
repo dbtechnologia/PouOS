@@ -121,6 +121,12 @@ cat > "$R/etc/fstab" <<F
 tmpfs	/tmp	tmpfs	rw,mode=1777	0	0
 F
 [ "$ED" = amd64 ] && chroot "$R" sysrc -f /etc/rc.conf growfs_enable=YES >/dev/null
+# o Live mantém a raiz (CD) só de leitura; no sistema permanente a raiz UFS2 é gravável
+chroot "$R" sysrc -f /etc/rc.conf root_rw_mount=YES >/dev/null
+# conferência dos serviços que o Live inicia antes da sessão gráfica
+chroot "$R" /usr/local/bin/dbus-daemon --system --print-pid --fork >/tmp/dbus-$ED.pid 2>>"$LOG" \
+  && { log "dbus: configuração OK"; kill "$(cat /tmp/dbus-$ED.pid)" 2>/dev/null || true; } || log "AVISO: dbus não inicia na raiz (ver acima)"
+rm -f "$R/var/run/dbus/pid" "$R/var/run/dbus/system_bus_socket"
 rm -f "$R/etc/diskless"
 mkdir -p "$R/compat/linux/dev/fd" "$R/compat/linux/dev/shm" "$R/compat/linux/proc" "$R/compat/linux/sys" \
          "$R/compat/linux/tmp" "$R/compat/linux/home"

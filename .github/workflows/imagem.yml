@@ -70,7 +70,7 @@ jobs:
               sleep 3; sudo mkdir -p /mnt/t
               if sudo mount -t ufs -o ro,ufstype=ufs2 /dev/nbd0p3 /mnt/t; then
                 for f in var/log/messages var/log/Xorg.0.log var/log/Xorg.0.log.old var/log/sddm.log var/run/dmesg.boot \
-                         etc/rc.conf var/log/pou home/pou/.local/share/sddm/xorg-session.log home/pou/.xsession-errors \
+                         etc/rc.conf var/log/pou var/log/userlog var/log/pou-detect.log var/log/daemon.log home/pou/.local/share/sddm/xorg-session.log home/pou/.xsession-errors \
                          var/db/pou; do
                   [ -e "/mnt/t/$f" ] && sudo cp -R "/mnt/t/$f" "$D/$(echo $f | tr / _)" 2>/dev/null || true
                 done
