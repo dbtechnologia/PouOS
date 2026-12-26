@@ -138,9 +138,33 @@ local function t32(cle) return (T32[LANGUES[idx]] or T32.en)[cle] end
 -- 32 bits les charge lui-même au démarrage (rc.d/pou_kld32). Absent d'un système installé, d'un CD gravé ou d'un démarrage UEFI.
 local KERNEL32 = "/boot/lua/kernel386"
 local ok32_cache
+-- Image permanente (.img, /etc/pou-imagem) : l'édition 32 bits est une partition UFS du même disque
+-- (étiquette pouOS_Legere, index 4) ; le chargeur la lit directement, noyau et modules compris.
+local imagem = lfs.attributes("/etc/pou-imagem") ~= nil
+local dev32
+local function dev32_imagem()
+	if dev32 ~= nil then return dev32 end
+	dev32 = false
+	local cur = loader.getenv("currdev") or ""
+	local base = cur:match("^(.-)p%d+:$")
+	if base == nil then return false end
+	for _, i in ipairs({ 4, 3, 5, 6 }) do
+		local d = base .. "p" .. i .. ":"
+		if d ~= cur then
+			local ok, a = pcall(lfs.attributes, d .. "/boot/pou-legere")
+			local okk, k = pcall(lfs.attributes, d .. "/boot/kernel/kernel")
+			if ok and a ~= nil and okk and k ~= nil then dev32 = d; break end
+		end
+	end
+	return dev32
+end
 local function ok32()
 	if ok32_cache ~= nil then return ok32_cache end
 	ok32_cache = false
+	if imagem and not core.isUEFIBoot() then
+		ok32_cache = dev32_imagem() ~= false
+		return ok32_cache
+	end
 	if core.isUEFIBoot() or not live then return false end   -- seulement le Live : jamais sur un système installé
 	local ok, a = pcall(lfs.attributes, KERNEL32)
 	if ok and a ~= nil and (a.size or 0) > 1000000 then ok32_cache = true end
@@ -187,6 +211,16 @@ local function demarrer32(mode, video)
 	pcall(function() io.write("\027[0m\027[?25h") end)
 	print(t32("msg"))
 	loader.perform("unload")
+	if imagem then
+		loader.setenv("currdev", dev32_imagem())
+		loader.setenv("vfs.root.mountfrom", "ufs:/dev/gpt/pouOS_Legere")
+		loader.setenv("pou.universel32", "1")
+		appliquer(mode, video)
+		core.setSingleUser(false)
+		loader.perform("load /boot/kernel/kernel")
+		loader.perform("boot")
+		return
+	end
 	loader.setenv("vfs.root.mountfrom", "cd9660:/dev/iso9660/pouOS_Legere")
 	loader.setenv("vfs.root.mountfrom.options", "ro")
 	loader.setenv("pou.universel32", "1")

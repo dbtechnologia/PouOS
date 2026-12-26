@@ -1,0 +1,146 @@
+name: pouOS 1.0 — imagem permanente
+on:
+  workflow_dispatch:
+    inputs:
+      publicar:
+        description: "Publicar numa Release (sim/nao)"
+        default: "sim"
+  push:
+    branches: [proxima-sessao]
+    paths: ['imagem/**', '.github/workflows/imagem.yml']
+permissions:
+  contents: write
+  issues: write
+concurrency:
+  group: imagem
+  cancel-in-progress: false
+jobs:
+  imagem:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - name: Liberar espaço no runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost \
+                      /usr/share/swift /usr/local/lib/node_modules /opt/microsoft /opt/google /usr/local/share/powershell
+          sudo docker image prune -a -f >/dev/null 2>&1 || true
+          sudo swapoff -a && sudo rm -f /mnt/swapfile /swapfile || true
+          df -h / /mnt
+      - uses: actions/checkout@v4
+
+      - name: Montar a imagem (VM FreeBSD 15.1)
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: "15.1"
+          usesh: true
+          sync: nfs
+          mem: 8192
+          run: |
+            sh imagem/construir.sh
+
+      - name: Testar o boot (QEMU, BIOS e UEFI)
+        if: success()
+        run: |
+          sudo apt-get -qq update && sudo apt-get -qq install -y qemu-system-x86 qemu-utils ovmf imagemagick socat >/dev/null
+          IMG=$PWD/saida/pouos-1.0.img
+          ( cd saida && sha256sum pouos-1.0.img > img.sha256 )
+          ACC=""; [ -e /dev/kvm ] && { sudo chmod 666 /dev/kvm || true; ACC="-enable-kvm -cpu host"; }
+          # módulos para ler o UFS2 da sobreposição depois do teste (registros do sistema)
+          sudo modprobe ufs 2>/dev/null || { sudo apt-get -qq install -y "linux-modules-extra-$(uname -r)" >/dev/null 2>&1; sudo modprobe ufs || true; }
+          sudo modprobe nbd max_part=8 || true
+          for modo in bios uefi; do
+            FW=""; [ $modo = uefi ] && FW="-bios /usr/share/ovmf/OVMF.fd"
+            OV=/tmp/ov-$modo.qcow2; rm -f $OV
+            qemu-img create -q -f qcow2 -b "$IMG" -F raw $OV
+            qemu-system-x86_64 $ACC -m 4096 -smp 2 $FW -drive file=$OV,format=qcow2,if=virtio \
+              -vga std -display none -monitor unix:/tmp/mon-$modo,server,nowait -nic user,model=virtio-net-pci \
+              -serial file:saida/serial-$modo.txt &
+            Q=$!; ant=0
+            for t in 90 360 720; do
+              sleep $(( t - ant )); ant=$t
+              echo "screendump saida/boot-$modo-$t.ppm" | sudo socat - UNIX-CONNECT:/tmp/mon-$modo >/dev/null 2>&1 || true
+            done
+            # desligamento limpo (ACPI) para os registros irem para o disco
+            echo "system_powerdown" | sudo socat - UNIX-CONNECT:/tmp/mon-$modo >/dev/null 2>&1 || true
+            for i in $(seq 1 24); do kill -0 $Q 2>/dev/null || break; sleep 5; done
+            kill $Q 2>/dev/null || true; wait $Q 2>/dev/null || true
+            # registros do sistema testado (só leitura)
+            D=saida/diag-$modo; mkdir -p $D
+            if sudo qemu-nbd -r -c /dev/nbd0 $OV; then
+              sleep 3; sudo mkdir -p /mnt/t
+              if sudo mount -t ufs -o ro,ufstype=ufs2 /dev/nbd0p3 /mnt/t; then
+                for f in var/log/messages var/log/Xorg.0.log var/log/Xorg.0.log.old var/log/sddm.log var/run/dmesg.boot \
+                         etc/rc.conf var/log/pou home/pou/.local/share/sddm/xorg-session.log home/pou/.xsession-errors \
+                         var/db/pou; do
+                  [ -e "/mnt/t/$f" ] && sudo cp -R "/mnt/t/$f" "$D/$(echo $f | tr / _)" 2>/dev/null || true
+                done
+                sudo ls -la /mnt/t/var/log > $D/lista-var-log.txt 2>&1 || true
+                sudo umount /mnt/t
+              else echo "não montou o UFS" > $D/erro.txt; fi
+              sudo qemu-nbd -d /dev/nbd0 >/dev/null
+            else echo "qemu-nbd indisponível" > $D/erro.txt; fi
+            sudo chown -R "$(id -u)" $D; rm -f $OV
+          done
+          for f in saida/*.ppm; do [ -f "$f" ] && convert "$f" "${f%.ppm}.png" && rm -f "$f"; done
+          ls -l saida
+
+      - name: Telas do boot e relatórios
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorios-e-telas
+          path: |
+            saida/*.txt
+            saida/*.png
+            saida/img.sha256
+            saida/serial-*.txt
+            saida/diag-*
+
+      - name: Compactar e dividir (< 2 GiB por parte)
+        if: success() && (github.event_name == 'push' || inputs.publicar == 'sim')
+        run: |
+          mkdir -p rel
+          tar -cf - -C saida pouos-1.0.img | xz -T0 -6 | split -b 1900M -d -a 3 --numeric-suffixes=1 - rel/pouos-1.0.img.tar.xz.
+          rm -f saida/pouos-1.0.img
+          cp imagem/juntar/* rel/
+          ( cd rel && sha256sum pouos-1.0.img.tar.xz.* > SHA256SUMS && cat ../saida/img.sha256 >> SHA256SUMS )
+          ls -l rel
+
+      - name: Publicar a Release
+        if: success() && (github.event_name == 'push' || inputs.publicar == 'sim')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="imagem-1.0-r${{ github.run_number }}"
+          {
+            echo "pouOS 1.0 — imagem permanente (.img) com as edições de 64 bits (Plasma) e 32 bits (Leve)."
+            echo
+            echo "Baixe todas as partes, SHA256SUMS e o juntador do seu sistema na mesma pasta:"
+            echo "- Mac (inclusive Mojave): juntar.command"
+            echo "- Windows 10/11: juntar.bat"
+            echo "- Linux: sh juntar.sh"
+            echo
+            echo "Teste automático: ver telas do boot na rodada ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          } > notas.md
+          gh release create "$TAG" --repo ${{ github.repository }} --target ${{ github.sha }} --prerelease \
+             --title "pouOS 1.0 — imagem permanente (rodada ${{ github.run_number }})" --notes-file notas.md
+          for f in rel/*; do gh release upload "$TAG" "$f" --repo ${{ github.repository }} --clobber; done
+          echo "TAG=$TAG" >> $GITHUB_ENV
+
+      - name: Aviso (issue) no fim ou em erro
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          estado="${{ job.status }}"
+          {
+            echo "Imagem permanente: **$estado**"
+            echo
+            echo "Rodada: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            [ -n "${TAG:-}" ] && echo "Release: ${{ github.server_url }}/${{ github.repository }}/releases/tag/$TAG"
+            for f in saida/relatorio-imagem.txt saida/relatorio-i386.txt saida/relatorio-amd64.txt; do
+              [ -f "$f" ] || continue
+              echo; echo "### $(basename $f)"; echo '```'; grep -E '^\[|ERRO|^/dev' "$f" | tail -25; echo '```'
+            done
+          } > aviso.md
+          gh issue create --repo ${{ github.repository }} --title "[imagem] $estado (rodada ${{ github.run_number }})" --body-file aviso.md
