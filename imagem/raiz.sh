@@ -127,6 +127,12 @@ chroot "$R" sysrc -f /etc/rc.conf root_rw_mount=YES >/dev/null
 chroot "$R" /usr/local/bin/dbus-daemon --system --print-pid --fork >/tmp/dbus-$ED.pid 2>>"$LOG" \
   && { log "dbus: configuração OK"; kill "$(cat /tmp/dbus-$ED.pid)" 2>/dev/null || true; } || log "AVISO: dbus não inicia na raiz (ver acima)"
 rm -f "$R/var/run/dbus/pid" "$R/var/run/dbus/system_bus_socket"
+# mesmo teste pelo caminho do boot (rc.subr + rc.conf do pouOS), com a saída de erro no relatório
+for sv in dbus cupsd; do
+  if chroot "$R" /bin/sh -c "/usr/local/etc/rc.d/$sv onestart && /usr/local/etc/rc.d/$sv onestop" >>"$LOG" 2>&1
+  then log "$sv: inicia pelo rc"; else log "AVISO: $sv não inicia pelo rc (saída acima)"; fi
+done
+rm -f "$R/var/run/dbus/pid" "$R/var/run/dbus/system_bus_socket"
 rm -f "$R/etc/diskless"
 mkdir -p "$R/compat/linux/dev/fd" "$R/compat/linux/dev/shm" "$R/compat/linux/proc" "$R/compat/linux/sys" \
          "$R/compat/linux/tmp" "$R/compat/linux/home"

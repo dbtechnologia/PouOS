@@ -75,6 +75,8 @@ jobs:
                   [ -e "/mnt/t/$f" ] && sudo cp -R "/mnt/t/$f" "$D/$(echo $f | tr / _)" 2>/dev/null || true
                 done
                 sudo ls -la /mnt/t/var/log > $D/lista-var-log.txt 2>&1 || true
+                { sudo ls -la /mnt/t/var/run /mnt/t/var/run/dbus /mnt/t/var/db/dbus /mnt/t/etc/resolv.conf /mnt/t/var/db/dhclient* ; \
+                  sudo cat /mnt/t/etc/resolv.conf; sudo ls -la /mnt/t/tmp | head; } > $D/estado-var-run.txt 2>&1 || true
                 sudo umount /mnt/t
               else echo "não montou o UFS" > $D/erro.txt; fi
               sudo qemu-nbd -d /dev/nbd0 >/dev/null
