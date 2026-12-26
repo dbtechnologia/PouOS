@@ -13,7 +13,7 @@ permissions:
   issues: write
 concurrency:
   group: imagem
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   imagem:
     runs-on: ubuntu-latest
@@ -41,20 +41,45 @@ jobs:
       - name: Testar o boot (QEMU, BIOS e UEFI)
         if: success()
         run: |
-          sudo apt-get -qq update && sudo apt-get -qq install -y qemu-system-x86 ovmf imagemagick socat >/dev/null
-          IMG=saida/pouos-1.0.img
-          sha256sum "$IMG" | sed 's|saida/||' > saida/img.sha256
-          ACC=""; [ -w /dev/kvm ] || sudo chmod 666 /dev/kvm || true; [ -e /dev/kvm ] && ACC="-enable-kvm -cpu host"
+          sudo apt-get -qq update && sudo apt-get -qq install -y qemu-system-x86 qemu-utils ovmf imagemagick socat >/dev/null
+          IMG=$PWD/saida/pouos-1.0.img
+          ( cd saida && sha256sum pouos-1.0.img > img.sha256 )
+          ACC=""; [ -e /dev/kvm ] && { sudo chmod 666 /dev/kvm || true; ACC="-enable-kvm -cpu host"; }
+          # módulos para ler o UFS2 da sobreposição depois do teste (registros do sistema)
+          sudo modprobe ufs 2>/dev/null || { sudo apt-get -qq install -y "linux-modules-extra-$(uname -r)" >/dev/null 2>&1; sudo modprobe ufs || true; }
+          sudo modprobe nbd max_part=8 || true
           for modo in bios uefi; do
             FW=""; [ $modo = uefi ] && FW="-bios /usr/share/ovmf/OVMF.fd"
-            qemu-system-x86_64 $ACC -m 4096 -smp 2 $FW -drive file=$IMG,format=raw,if=virtio,snapshot=on \
-              -vga std -display none -monitor unix:/tmp/mon-$modo,server,nowait -nic user,model=virtio-net-pci &
-            Q=$!
+            OV=/tmp/ov-$modo.qcow2; rm -f $OV
+            qemu-img create -q -f qcow2 -b "$IMG" -F raw $OV
+            qemu-system-x86_64 $ACC -m 4096 -smp 2 $FW -drive file=$OV,format=qcow2,if=virtio \
+              -vga std -display none -monitor unix:/tmp/mon-$modo,server,nowait -nic user,model=virtio-net-pci \
+              -serial file:saida/serial-$modo.txt &
+            Q=$!; ant=0
             for t in 90 360 720; do
-              sleep $(( t - ${ant:-0} )); ant=$t
+              sleep $(( t - ant )); ant=$t
               echo "screendump saida/boot-$modo-$t.ppm" | sudo socat - UNIX-CONNECT:/tmp/mon-$modo >/dev/null 2>&1 || true
             done
-            ant=0; kill $Q || true; wait $Q 2>/dev/null || true
+            # desligamento limpo (ACPI) para os registros irem para o disco
+            echo "system_powerdown" | sudo socat - UNIX-CONNECT:/tmp/mon-$modo >/dev/null 2>&1 || true
+            for i in $(seq 1 24); do kill -0 $Q 2>/dev/null || break; sleep 5; done
+            kill $Q 2>/dev/null || true; wait $Q 2>/dev/null || true
+            # registros do sistema testado (só leitura)
+            D=saida/diag-$modo; mkdir -p $D
+            if sudo qemu-nbd -r -c /dev/nbd0 $OV; then
+              sleep 3; sudo mkdir -p /mnt/t
+              if sudo mount -t ufs -o ro,ufstype=ufs2 /dev/nbd0p3 /mnt/t; then
+                for f in var/log/messages var/log/Xorg.0.log var/log/Xorg.0.log.old var/log/sddm.log var/run/dmesg.boot \
+                         etc/rc.conf var/log/pou home/pou/.local/share/sddm/xorg-session.log home/pou/.xsession-errors \
+                         var/db/pou; do
+                  [ -e "/mnt/t/$f" ] && sudo cp -R "/mnt/t/$f" "$D/$(echo $f | tr / _)" 2>/dev/null || true
+                done
+                sudo ls -la /mnt/t/var/log > $D/lista-var-log.txt 2>&1 || true
+                sudo umount /mnt/t
+              else echo "não montou o UFS" > $D/erro.txt; fi
+              sudo qemu-nbd -d /dev/nbd0 >/dev/null
+            else echo "qemu-nbd indisponível" > $D/erro.txt; fi
+            sudo chown -R "$(id -u)" $D; rm -f $OV
           done
           for f in saida/*.ppm; do [ -f "$f" ] && convert "$f" "${f%.ppm}.png" && rm -f "$f"; done
           ls -l saida
@@ -68,6 +93,8 @@ jobs:
             saida/*.txt
             saida/*.png
             saida/img.sha256
+            saida/serial-*.txt
+            saida/diag-*
 
       - name: Compactar e dividir (< 2 GiB por parte)
         if: success() && (github.event_name == 'push' || inputs.publicar == 'sim')
