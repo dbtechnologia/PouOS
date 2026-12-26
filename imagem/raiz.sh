@@ -33,6 +33,9 @@ log "base $REL instalada: $(du -sh "$R" | cut -f1)"
 # instala com o pkg da própria raiz (chroot): o ABI vem dos binários da edição
 export ASSUME_ALWAYS_YES=yes IGNORE_OSVERSION=yes
 mount -t devfs devfs "$R/dev"
+# cache dos pacotes fora da partição (no disco do runner), como em construcao/build.sh
+mkdir -p "$OUT/pkgcache-$ED" "$R/var/cache/pkg"
+mount -t nullfs "$OUT/pkgcache-$ED" "$R/var/cache/pkg"
 C="chroot $R env ASSUME_ALWAYS_YES=yes IGNORE_OSVERSION=yes"
 $C /usr/sbin/pkg bootstrap -f -y >>"$LOG" 2>&1
 $C pkg update -f >>"$LOG" 2>&1
@@ -59,6 +62,10 @@ log "pacotes instalados: $N; falharam: $(wc -l < "$OUT/pacotes-falharam-$ED.txt"
 $C pkg query -a '%n' | sort > /tmp/antes-$ED
 $C pkg install -y cmake >>"$LOG" 2>&1 || log "aviso: cmake indisponível"
 rm -rf "$R/tmp/sinusoidale"; cp -R "$W/apps/sinusoidale-1.4.0" "$R/tmp/sinusoidale"
+# SDK VST3: o FreeBSD usa o mesmo ramo do Linux (só na cópia de compilação; o código em apps/ fica igual)
+sed -i '' 's/(defined (__linux__) \&\& __linux__)$/& || defined (__FreeBSD__)/' \
+  "$R/tmp/sinusoidale/third_party/vst3/pluginterfaces/base/fplatform.h"
+grep -q '__FreeBSD__' "$R/tmp/sinusoidale/third_party/vst3/pluginterfaces/base/fplatform.h" || log "aviso: ajuste VST3/FreeBSD não aplicado"
 if chroot "$R" /bin/sh -c 'cd /tmp/sinusoidale && cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local && cmake --build build -j "$(sysctl -n hw.ncpu)" && cmake --install build && strip /usr/local/bin/sinusoidale' >>"$LOG" 2>&1
 then log "Sinusoïdale compilado: $(ls -l "$R/usr/local/bin/sinusoidale" | awk '{print $5}') bytes"
 else log "ERRO: Sinusoïdale não compilou"; FALHA=1; fi
@@ -68,6 +75,7 @@ $C pkg query -a '%n' | sort > /tmp/depois-$ED
 EXTRA=$(comm -13 /tmp/antes-$ED /tmp/depois-$ED | tr '\n' ' ')
 [ -n "$EXTRA" ] && $C pkg delete -y $EXTRA >>"$LOG" 2>&1 || true
 $C pkg clean -a -y >/dev/null 2>&1 || true
+umount "$R/var/cache/pkg"; rm -rf "$OUT/pkgcache-$ED"
 
 # 4. overlay e identidade (como em construcao/build.sh, etapa 4)
 for d in "$W/construcao/overlay/common" "$W/construcao/overlay/$DESKTOP"; do
