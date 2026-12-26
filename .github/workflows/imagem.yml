@@ -107,6 +107,8 @@ jobs:
           ls -l rel
 
       - name: Publicar a Release
+        id: release
+        continue-on-error: true
         if: success() && (github.event_name == 'push' || inputs.publicar == 'sim')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -127,6 +129,15 @@ jobs:
           for f in rel/*; do gh release upload "$TAG" "$f" --repo ${{ github.repository }} --clobber; done
           echo "TAG=$TAG" >> $GITHUB_ENV
 
+      - name: Partes como artefato (se a Release não pôde ser criada)
+        if: steps.release.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pouos-1.0-img-partes
+          path: rel/
+          compression-level: 0
+          retention-days: 90
+
       - name: Aviso (issue) no fim ou em erro
         if: always()
         env:
@@ -138,6 +149,7 @@ jobs:
             echo
             echo "Rodada: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
             [ -n "${TAG:-}" ] && echo "Release: ${{ github.server_url }}/${{ github.repository }}/releases/tag/$TAG"
+            [ "${{ steps.release.outcome }}" = failure ] && echo "Release recusada pelo GitHub (permissão do GITHUB_TOKEN); as partes ficaram no artefato pouos-1.0-img-partes da rodada."
             for f in saida/relatorio-imagem.txt saida/relatorio-i386.txt saida/relatorio-amd64.txt; do
               [ -f "$f" ] || continue
               echo; echo "### $(basename $f)"; echo '```'; grep -E '^\[|ERRO|^/dev' "$f" | tail -25; echo '```'
