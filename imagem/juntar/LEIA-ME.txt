@@ -1,0 +1,22 @@
+pouOS 1.0 — imagem permanente (pouos-1.0.img)
+
+PT-BR  Baixe todas as partes .001, .002… e os arquivos SHA256SUMS e juntar.* na mesma pasta.
+       Mac: dois cliques em juntar.command · Windows: dois cliques em juntar.bat · Linux: sh juntar.sh
+       Depois grave pouos-1.0.img num pendrive ou disco (balenaEtcher, Rufus modo DD ou dd).
+       O sistema usa o disco inteiro e cresce sozinho no primeiro boot. Edição 32 bits (Leve) pelo menu de boot (BIOS).
+PT     Descarregue todas as partes e os ficheiros SHA256SUMS e juntar.* para a mesma pasta. Mac: juntar.command ·
+       Windows: juntar.bat · Linux: sh juntar.sh. Grave pouos-1.0.img numa pen ou disco (balenaEtcher, Rufus DD, dd).
+FR     Téléchargez toutes les parties et SHA256SUMS, juntar.* dans le même dossier. Mac : juntar.command ·
+       Windows : juntar.bat · Linux : sh juntar.sh. Écrivez pouos-1.0.img sur une clé ou un disque (balenaEtcher, Rufus DD, dd).
+ES     Descargue todas las partes y SHA256SUMS, juntar.* en la misma carpeta. Mac: juntar.command ·
+       Windows: juntar.bat · Linux: sh juntar.sh. Grabe pouos-1.0.img en un USB o disco (balenaEtcher, Rufus DD, dd).
+IT     Scarica tutte le parti e SHA256SUMS, juntar.* nella stessa cartella. Mac: juntar.command ·
+       Windows: juntar.bat · Linux: sh juntar.sh. Scrivi pouos-1.0.img su una chiavetta o un disco (balenaEtcher, Rufus DD, dd).
+DE     Alle Teile sowie SHA256SUMS und juntar.* in denselben Ordner laden. Mac: juntar.command ·
+       Windows: juntar.bat · Linux: sh juntar.sh. pouos-1.0.img auf USB-Stick oder Platte schreiben (balenaEtcher, Rufus DD, dd).
+PL     Pobierz wszystkie części oraz SHA256SUMS i juntar.* do jednego folderu. Mac: juntar.command ·
+       Windows: juntar.bat · Linux: sh juntar.sh. Zapisz pouos-1.0.img na pendrive lub dysk (balenaEtcher, Rufus DD, dd).
+JA     すべてのパーツと SHA256SUMS、juntar.* を同じフォルダーに保存。Mac: juntar.command ·
+       Windows: juntar.bat · Linux: sh juntar.sh。pouos-1.0.img を USB メモリかディスクに書き込みます（balenaEtcher、Rufus DD、dd）。
+EN     Download every part plus SHA256SUMS and juntar.* into one folder. Mac: juntar.command ·
+       Windows: juntar.bat · Linux: sh juntar.sh. Write pouos-1.0.img to a USB stick or disk (balenaEtcher, Rufus DD mode, dd).
