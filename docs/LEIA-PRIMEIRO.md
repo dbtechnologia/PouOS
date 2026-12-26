@@ -15,3 +15,19 @@
    - avisos: o workflow abre uma issue em cada erro e na conclusão (para gastar pouca cota da IA).
 3. Faltam fontes externas: modelo de IA (`share/pou/ia/modele.gguf`), modelos do PixelLab (`.onnx`) e peças i386 compiladas à mão (llama-server i386). Pedir os endereços ao Guilherme ou recompilar.
 4. Regras: não remover nada (exceto os instaladores, pedido dele), padrão pouOS mac style, 64 e 32 bits, 9 línguas, relatório curto e honesto.
+
+## Sessão de 26/12/2026
+
+- Pedido (12:08): "Releia todas as tarefas e continue, os demais repositórios estão no mesmo github para tudo que precisar conferir."
+- Plano W começado em `imagem/` e `.github/workflows/imagem.yml`:
+  - `imagem/raiz.sh`: monta uma edição (base FreeBSD oficial, pacotes de `pacotes/*.txt` pelo pkg da própria raiz,
+    Sinusoïdale 1.4.0 compilado, overlay e usuário como em `construcao/build.sh`, `sistema/` por cima, instaladores
+    movidos para `share/pou/retirados/`, raiz UFS2 gravável, growfs na edição de 64 bits);
+  - `imagem/construir.sh`: disco GPT (ESP, gptboot, Légère índice 4, pouOS índice 3 no fim do disco);
+  - `sistema/amd64/boot/lua/local.lua`: entrada "32 bits (Leve)" também na imagem (BIOS), lendo a partição Légère;
+  - workflow: VM FreeBSD 15.1, teste de boot em QEMU (BIOS e UEFI, telas em artefato), `.img.tar.xz.001…` < 2 GiB,
+    SHA256SUMS, juntadores (`imagem/juntar/`), Release pré-lançamento e issue de aviso em cada fim ou erro.
+- Rodadas de teste (só a raiz): 64 bits 1172 pacotes, 16 GB; 32 bits 825 pacotes, 9,5 GB; nenhum pacote falhou.
+- Ainda fora da imagem: modelo de IA `modele.gguf`, modelos `.onnx` do PixelLab, llama-server i386 (não estão no código-fonte).
+- Novidades nos outros repositórios (26/12): Directeur 0.7.0 com repositório pkg próprio (`dbtechnologia/directeur/pacotes`);
+  Sinusoïdale 1.4.0 no `main`. A imagem usa por enquanto as versões de `apps/` e `sistema/` (as da ISO de 16/12).
