@@ -1,0 +1,49 @@
+name: pouOS 1.0 — imagem permanente
+on:
+  workflow_dispatch:
+  push:
+    branches: [proxima-sessao]
+    paths: ['imagem/**', '.github/workflows/imagem.yml']
+permissions:
+  contents: write
+  issues: write
+jobs:
+  raiz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        edicao: [amd64, i386]
+    steps:
+      - name: Liberar espaço no runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost
+          sudo docker image prune -a -f || true
+          df -h /
+      - uses: actions/checkout@v4
+      - name: Montar a raiz (VM FreeBSD 15.1)
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: "15.1"
+          usesh: true
+          sync: nfs
+          run: |
+            df -h
+            sh imagem/raiz.sh ${{ matrix.edicao }}
+      - name: Relatório
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorio-${{ matrix.edicao }}
+          path: |
+            saida/*.txt
+      - name: Aviso (issue) no fim ou em erro
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          estado="${{ job.status }}"
+          corpo="Edição ${{ matrix.edicao }}: **$estado**%0ARodada: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          { echo "Edição ${{ matrix.edicao }}: **$estado**"; echo; echo "Rodada: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"; echo; echo '```'; tail -40 saida/relatorio-${{ matrix.edicao }}.txt 2>/dev/null || echo "sem relatório"; echo '```'; } > aviso.md
+          gh issue create --repo ${{ github.repository }} --title "[imagem] ${{ matrix.edicao }}: $estado (#${{ github.run_number }})" --body-file aviso.md
