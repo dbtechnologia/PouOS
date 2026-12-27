@@ -98,11 +98,17 @@ chroot "$R" pw useradd pou -m -c "pouOS" -G wheel,video,operator -s /bin/sh -L p
 chroot "$R" su -l pou -c "xdg-user-dirs-update" >/dev/null 2>&1 || true
 
 # 5. arquivos do pouOS (versão em vigor da ISO de 16/12) por cima de tudo
-cp -a "$W/sistema/$ED/." "$R/"
+# dono root:wheel em tudo (o checkout do Actions pertence ao usuário do runner; com "cp -a" a raiz e
+# /usr/local/lib ficavam com uid 1001 e o ldconfig do boot ignorava as bibliotecas dos pacotes)
+tar -cf - -C "$W/sistema/$ED" --uid 0 --gid 0 . | tar -xpf - -C "$R"
 log "arquivos pouOS aplicados: $(find "$W/sistema/$ED" -type f | wc -l)"
 chmod 0755 "$R"/usr/local/bin/pou-* "$R"/usr/local/sbin/pou-* "$R"/usr/local/etc/rc.d/pou_* 2>/dev/null || true
 [ -f "$R/usr/local/etc/doas.conf" ] && chmod 0600 "$R/usr/local/etc/doas.conf"
 chroot "$R" chown -R pou:pou /home/pou
+# conferência: nada fora de /home pode pertencer a outro usuário que não root, nem ao usuário do runner
+ERR=$(find "$R" -xdev \( -path "$R/home" -o -path "$R/dev" -o -path "$R/proc" \) -prune -o -uid 1001 -print | head -5)
+[ -z "$ERR" ] || { log "ERRO: arquivos do sistema com dono uid 1001: $ERR"; FALHA=1; }
+log "dono da raiz: $(stat -f '%Su:%Sg' "$R"), /usr/local/lib: $(stat -f '%Su:%Sg' "$R/usr/local/lib")"
 if [ "$DESKTOP" = plasma ]; then chroot "$R" sysrc -f /etc/rc.conf sddm_enable=YES >/dev/null
 else chroot "$R" sysrc -f /etc/rc.conf lightdm_enable=YES >/dev/null; fi
 sed -i '' -e 's|%s/%m (%h)|pouOS/%m (%h)|' "$R/etc/gettytab"
