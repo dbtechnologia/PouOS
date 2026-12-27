@@ -40,3 +40,6 @@
   arquivos de sistema/ com dono uid 1001 (o ldconfig ignorava /usr/local/lib → dbus, cupsd, SDDM não iniciavam).
 - Ainda não testado: hardware real (Wi-Fi, vídeo, áudio), edição Leve pelo menu BIOS, crescimento growfs num disco maior.
 - Ainda fora da imagem: modele.gguf, modelos .onnx do PixelLab, llama-server i386.
+- Rodada 13 (run 52058726217): Release completa https://github.com/dbtechnologia/PouOS/releases/tag/imagem-1.0-r13 — 3 partes
+  (1 992 294 400 + 1 992 294 400 + 1 955 368 320 bytes), SHA256SUMS, juntadores e LEIA-ME; boot UEFI na área de trabalho Cascata,
+  sem falhas de serviço nos registros. A r12 ficou incompleta (envio travou; só a .001) — não usar.
