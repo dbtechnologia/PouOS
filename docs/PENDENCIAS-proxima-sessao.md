@@ -427,3 +427,13 @@ Regras: não remover nada; padrão pouOS (mac style); 64 e 32 bits; Live e insta
 
 ## Repositório (25/12)
 - Código-fonte da entrega de 16/12 migrado para https://github.com/dbtechnologia/PouOS (público), branch main, commit 7e79e96. Base para o plano W (imagem .img pelo GitHub Actions).
+
+## Juntadores num só zip (pedido 27/12 17h52)
+- Enviar TODOS os comandos de juntar junto com o LEIA-ME do juntar num único arquivo zip chamado **"Una as partes.zip"**.
+- Dentro dele, um comando por sistema com o título:
+  - **"Una as partes no Mac.command"** (permissão de execução preservada no zip; inclusive Mojave);
+  - **"Una as partes no Linux.sh"**;
+  - **"Una as partes no Windows.bat"**;
+  - e assim por diante para outros sistemas, se houver (ex.: FreeBSD/pouOS).
+- Mais o LEIA-ME do juntar no mesmo zip. Substitui os juntar.* soltos e o juntar-mac.zip na Release (workflow imagem.yml, etapa "Compactar e dividir").
+- Lembrar: links diretos de download e o comando de Terminal (curl) para quem não consegue clicar nos ícones da Release (Safari antigo do Mojave).
