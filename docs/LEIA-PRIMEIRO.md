@@ -43,3 +43,10 @@
 - Rodada 13 (run 52058726217): Release completa https://github.com/dbtechnologia/PouOS/releases/tag/imagem-1.0-r13 — 3 partes
   (1 992 294 400 + 1 992 294 400 + 1 955 368 320 bytes), SHA256SUMS, juntadores e LEIA-ME; boot UEFI na área de trabalho Cascata,
   sem falhas de serviço nos registros. A r12 ficou incompleta (envio travou; só a .001) — não usar.
+
+### 27/12 — Release imagem-1.0-r18 (run 52143404476)
+- Directeur 0.7.0, PixelLab 2.0.0 (com modelos), Sinusoïdale 1.4.1 dos repositórios (só leitura); IA de ia/ (modelo conferido).
+- Imagem 32 GB; primeiro boot num disco de 64 GB: p3 35,7 G (64 bits), p5 12,8 G (Flacon, swap), p4 15,3 G (32 bits, no fim).
+- pou-memvideo: complemento de 2048 MB registrado em /var/db/pou/memoire-video (QEMU: vesa/scfb, complemento 2048).
+- pou_relatorio: registros de cada boot em EFISYS/pouOS-relatorio/.
+- Dell N4050 (HD 3000): tela parada na r13; aguardando a pasta pouOS-relatorio.
