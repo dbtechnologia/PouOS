@@ -58,6 +58,9 @@ N=$($C pkg query -a '%n' | wc -l)
 log "pacotes instalados: $N; falharam: $(wc -l < "$OUT/pacotes-falharam-$ED.txt"); tamanho $(du -sh "$R" | cut -f1)"
 [ "$N" -ge $(( $(wc -l < /tmp/quer-$ED) * 9 / 10 )) ] || { log "ERRO: menos de 90% dos pacotes instalados"; FALHA=1; }
 
+# conferência do vídeo: os módulos DRM precisam ter sido feitos para este kernel (repositório FreeBSD-kmods)
+log "vídeo: $($C pkg query '%n %v (%R)' drm-612-kmod drm-kmod 2>/dev/null | tr '\n' ';') kernel $(chroot "$R" freebsd-version -k)"
+ls "$R"/boot/modules/i915kms.ko "$R"/boot/modules/amdgpu.ko >/dev/null 2>&1 || log "AVISO: i915kms/amdgpu ausentes em /boot/modules"
 # 3. (os aplicativos Directeur, PixelLab e Sinusoïdale entram na etapa 5b, depois dos arquivos do pouOS)
 $C pkg clean -a -y >/dev/null 2>&1 || true
 umount "$R/var/cache/pkg"; rm -rf "$OUT/pkgcache-$ED"
@@ -184,6 +187,7 @@ tmpfs	/tmp	tmpfs	rw,mode=1777	0	0
 F
 # disco: pou_disque ajusta a imagem ao disco de destino no primeiro boot (70 % / Flacon / 30 %); o growfs padrão fica desligado
 install -m 0555 "$W/imagem/rc/pou_disque" "$R/usr/local/etc/rc.d/pou_disque"
+install -m 0555 "$W/imagem/rc/pou_relatorio" "$R/usr/local/etc/rc.d/pou_relatorio"   # relatório de boot na partição EFI
 chroot "$R" sysrc -f /etc/rc.conf pou_disque_enable=YES growfs_enable=NO >/dev/null
 echo "/dev/gpt/pouOS_Flacon	none	swap	sw,late	0	0" >> "$R/etc/fstab"
 # o Live mantém a raiz (CD) só de leitura; no sistema permanente a raiz UFS2 é gravável
