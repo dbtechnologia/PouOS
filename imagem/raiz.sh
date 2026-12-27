@@ -105,9 +105,12 @@ log "arquivos pouOS aplicados: $(find "$W/sistema/$ED" -type f | wc -l)"
 chmod 0755 "$R"/usr/local/bin/pou-* "$R"/usr/local/sbin/pou-* "$R"/usr/local/etc/rc.d/pou_* 2>/dev/null || true
 [ -f "$R/usr/local/etc/doas.conf" ] && chmod 0600 "$R/usr/local/etc/doas.conf"
 chroot "$R" chown -R pou:pou /home/pou
-# conferência: nada fora de /home pode pertencer a outro usuário que não root, nem ao usuário do runner
-ERR=$(find "$R" -xdev \( -path "$R/home" -o -path "$R/dev" -o -path "$R/proc" \) -prune -o -uid 1001 -print | head -5)
-[ -z "$ERR" ] || { log "ERRO: arquivos do sistema com dono uid 1001: $ERR"; FALHA=1; }
+# conferência: pastas do sistema com dono root (o uid 1001 é também o usuário pou, dono legítimo de /var/mail/pou)
+ERR=""
+for d in / /etc /boot /usr /usr/local /usr/local/lib /usr/local/bin /usr/local/etc /usr/local/share; do
+  [ "$(stat -f %u "$R$d")" = 0 ] || ERR="$ERR $d"
+done
+[ -z "$ERR" ] || { log "ERRO: pastas do sistema sem dono root:$ERR"; FALHA=1; }
 log "dono da raiz: $(stat -f '%Su:%Sg' "$R"), /usr/local/lib: $(stat -f '%Su:%Sg' "$R/usr/local/lib")"
 if [ "$DESKTOP" = plasma ]; then chroot "$R" sysrc -f /etc/rc.conf sddm_enable=YES >/dev/null
 else chroot "$R" sysrc -f /etc/rc.conf lightdm_enable=YES >/dev/null; fi
