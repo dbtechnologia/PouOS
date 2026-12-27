@@ -3,7 +3,7 @@
 # PROVIDE: pou_disque
 # REQUIRE: fsck
 # BEFORE: root growfs
-# KEYWORD: firstboot nojail
+# KEYWORD: nojail
 #
 # pouOS 1.0 (imagem permanente) — no primeiro boot, ajusta a imagem ao disco onde ela foi gravada:
 #   pouOS (64 bits, índice 3)      70 % do espaço dos sistemas, cresce no lugar
@@ -94,6 +94,8 @@ pou_disque_start() {
     gpart resize -i 3 -s $alvo3 "$disco" >/dev/null && growfs -y / >/dev/null 2>&1 || info "aviso: a partição de 64 bits não cresceu"
     ;;
   esac
+  # partições ampliadas: reserva normal do UFS (8 %), que a imagem reduziu a 2 % para ficar pequena
+  tunefs -m 8 /dev/${disco}p4 >/dev/null 2>&1 || true
   sysctl -q kern.geom.debugflags=0 >/dev/null
   [ -e /dev/gpt/pouOS_Flacon ] && swapon /dev/gpt/pouOS_Flacon >/dev/null 2>&1
   info "disco ajustado: $(gpart show -l "$disco" | tr -s ' ' | tr '\n' ';')"

@@ -27,9 +27,10 @@ M64=$(rascunho amd64 40 pouOS);       mkdir -p /mnt/r64; mount -o noatime /dev/$
 sh "$W/imagem/raiz.sh" i386 /mnt/r32 || { log "ERRO na raiz i386 (ver relatorio-i386.txt)"; FALHA=1; }
 sh "$W/imagem/raiz.sh" amd64 /mnt/r64 || { log "ERRO na raiz amd64 (ver relatorio-amd64.txt)"; FALHA=1; }
 
-# 2. tamanhos justos: ocupado + 12 % (metadados e reserva do UFS) + 1 GiB de margem, em MiB inteiros
+# 2. tamanhos justos: ocupado + 7 % (metadados e reserva mínima de 2 % do UFS) + 512 MiB, em MiB inteiros
+#    (no primeiro boot pou_disque amplia as duas partições, então a imagem não precisa de folga)
 U64=$(df -m /mnt/r64 | awk 'NR==2{print $3}'); U32=$(df -m /mnt/r32 | awk 'NR==2{print $3}')
-S64=$(( U64 * 112 / 100 + 1024 )); S32=$(( U32 * 112 / 100 + 1024 ))
+S64=$(( U64 * 107 / 100 + 512 )); S32=$(( U32 * 107 / 100 + 512 ))
 log "ocupado: 64 bits ${U64} MiB, 32 bits ${U32} MiB; partições ${S64} MiB e ${S32} MiB"
 umount /mnt/r64; umount /mnt/r32
 
@@ -42,8 +43,8 @@ gpart add -t freebsd-ufs -i 3 -a 1m -s ${S64}m -l pouOS $MD
 gpart add -t freebsd-ufs -i 4 -a 1m -s ${S32}m -l pouOS_Legere $MD
 gpart set -a bootme -i 3 $MD
 gpart show -l $MD | tee -a "$LOG"
-newfs -U -L pouOS /dev/${MD}p3 >/dev/null
-newfs -U -L pouOS_Legere /dev/${MD}p4 >/dev/null
+newfs -U -m 2 -L pouOS /dev/${MD}p3 >/dev/null
+newfs -U -m 2 -L pouOS_Legere /dev/${MD}p4 >/dev/null
 
 # 3. cópia fiel (dump/restore: donos, permissões, flags, links) e descarte dos rascunhos
 copiar() {  # $1 md do rascunho  $2 partição da imagem  $3 ponto
