@@ -7,7 +7,7 @@ on:
         default: "sim"
   push:
     branches: [proxima-sessao]
-    paths: ['imagem/**', '.github/workflows/imagem.yml']
+    paths: ['imagem/**', 'sistema/**', 'construcao/**', 'ia/**', 'pacotes/**', '.github/workflows/imagem.yml']
 permissions:
   contents: write
   issues: write
