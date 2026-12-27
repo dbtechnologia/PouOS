@@ -182,7 +182,10 @@ cat > "$R/etc/fstab" <<F
 /dev/gpt/$ROTULO	/	ufs	rw,noatime	1	1
 tmpfs	/tmp	tmpfs	rw,mode=1777	0	0
 F
-[ "$ED" = amd64 ] && chroot "$R" sysrc -f /etc/rc.conf growfs_enable=YES >/dev/null
+# disco: pou_disque ajusta a imagem ao disco de destino no primeiro boot (70 % / Flacon / 30 %); o growfs padrão fica desligado
+install -m 0555 "$W/imagem/rc/pou_disque" "$R/usr/local/etc/rc.d/pou_disque"
+chroot "$R" sysrc -f /etc/rc.conf pou_disque_enable=YES growfs_enable=NO >/dev/null
+echo "/dev/gpt/pouOS_Flacon	none	swap	sw,late	0	0" >> "$R/etc/fstab"
 # o Live mantém a raiz (CD) só de leitura; no sistema permanente a raiz UFS2 é gravável
 chroot "$R" sysrc -f /etc/rc.conf root_rw_mount=YES >/dev/null
 # conferência dos serviços que o Live inicia antes da sessão gráfica

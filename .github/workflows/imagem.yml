@@ -71,12 +71,12 @@ jobs:
           for modo in bios uefi; do
             FW=""; [ $modo = uefi ] && FW="-bios /usr/share/ovmf/OVMF.fd"
             OV=/tmp/ov-$modo.qcow2; rm -f $OV
-            qemu-img create -q -f qcow2 -b "$IMG" -F raw $OV
+            qemu-img create -q -f qcow2 -b "$IMG" -F raw $OV 64G   # disco de destino maior: testa o ajuste do primeiro boot
             qemu-system-x86_64 $ACC -m 4096 -smp 2 $FW -drive file=$OV,format=qcow2,if=virtio \
               -vga std -display none -monitor unix:/tmp/mon-$modo,server,nowait -nic user,model=virtio-net-pci \
               -serial file:saida/serial-$modo.txt &
             Q=$!; ant=0
-            for t in 90 360 720; do
+            for t in 90 480 960; do
               sleep $(( t - ant )); ant=$t
               echo "screendump saida/boot-$modo-$t.ppm" | sudo socat - UNIX-CONNECT:/tmp/mon-$modo >/dev/null 2>&1 || true
             done
@@ -88,6 +88,7 @@ jobs:
             D=saida/diag-$modo; mkdir -p $D
             if sudo qemu-nbd -r -c /dev/nbd0 $OV; then
               sleep 3; sudo mkdir -p /mnt/t
+              sudo sfdisk -l /dev/nbd0 > $D/particoes.txt 2>&1 || true
               if sudo mount -t ufs -o ro,ufstype=ufs2 /dev/nbd0p3 /mnt/t; then
                 for f in var/log/messages var/log/Xorg.0.log var/log/Xorg.0.log.old var/log/sddm.log var/run/dmesg.boot \
                          etc/rc.conf var/log/pou var/log/userlog var/log/pou-detect.log var/log/daemon.log home/pou/.local/share/sddm/xorg-session.log home/pou/.xsession-errors \

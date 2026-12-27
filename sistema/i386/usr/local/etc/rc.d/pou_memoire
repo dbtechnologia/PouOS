@@ -18,6 +18,14 @@ start_cmd=pou_memoire_start
 stop_cmd=":"
 
 pou_memoire_start() {
+  # Imagem permanente : la réserve du Flacon est une partition à elle (pouOS_Flacon, créée par pou_disque au premier
+  # démarrage), indépendante des partitions des systèmes et partagée par les deux éditions : aucun fichier en plus.
+  if [ -e /dev/gpt/pouOS_Flacon ]; then
+    swapctl -l 2>/dev/null | grep -q "gpt/pouOS_Flacon" || swapon /dev/gpt/pouOS_Flacon 2>/dev/null
+    rm -f /var/pou-memoire /var/pou-memoire.tmp
+    logger -t pouOS "mémoire complémentaire : partition pouOS_Flacon"
+    return 0
+  fi
   racine=/
   if [ -f /etc/diskless ]; then
     [ -f /var/run/pou-persistant ] || return 0      # Live sans stockage persistant : pas de Flacon
