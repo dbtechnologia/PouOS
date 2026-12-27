@@ -108,6 +108,15 @@ jobs:
           ( cd rel && sha256sum pouos-1.0.img.tar.xz.* > SHA256SUMS && cat ../saida/img.sha256 >> SHA256SUMS )
           ls -l rel
 
+      - name: Partes como artefato (cópia de segurança, 30 dias)
+        if: success() && (github.event_name == 'push' || inputs.publicar == 'sim')
+        uses: actions/upload-artifact@v4
+        with:
+          name: pouos-1.0-img-partes-copia
+          path: rel/
+          compression-level: 0
+          retention-days: 30
+
       - name: Publicar a Release
         id: release
         continue-on-error: true
@@ -128,7 +137,19 @@ jobs:
           } > notas.md
           gh release create "$TAG" --repo ${{ github.repository }} --target ${{ github.sha }} --prerelease \
              --title "pouOS 1.0 — imagem permanente (rodada ${{ github.run_number }})" --notes-file notas.md
-          for f in rel/*; do gh release upload "$TAG" "$f" --repo ${{ github.repository }} --clobber; done
+          # cada arquivo: até 4 tentativas de no máximo 20 min (um envio travou na rodada 12)
+          for f in rel/*; do
+            ok=0
+            for n in 1 2 3 4; do
+              if timeout 1200 gh release upload "$TAG" "$f" --repo ${{ github.repository }} --clobber; then ok=1; break; fi
+              echo "nova tentativa ($n) para $f"; sleep 20
+            done
+            [ $ok = 1 ] || { echo "falhou: $f"; exit 1; }
+          done
+          # conferência: todas as partes do SHA256SUMS estão na Release
+          for f in $(awk '{print $2}' rel/SHA256SUMS | grep '\.tar\.xz\.'); do
+            gh release view "$TAG" --repo ${{ github.repository }} --json assets -q '.assets[].name' | grep -qx "$f" || { echo "falta $f"; exit 1; }
+          done
           echo "TAG=$TAG" >> $GITHUB_ENV
 
       - name: Partes como artefato (se a Release não pôde ser criada)
