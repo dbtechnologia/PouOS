@@ -31,3 +31,12 @@
 - Ainda fora da imagem: modelo de IA `modele.gguf`, modelos `.onnx` do PixelLab, llama-server i386 (não estão no código-fonte).
 - Novidades nos outros repositórios (26/12): Directeur 0.7.0 com repositório pkg próprio (`dbtechnologia/directeur/pacotes`);
   Sinusoïdale 1.4.0 no `main`. A imagem usa por enquanto as versões de `apps/` e `sistema/` (as da ISO de 16/12).
+
+### Resultado de 26–27/12 (rodada 12, run 52038405465)
+- Imagem permanente montada (64 bits: 1172 pacotes, 32 bits: 825, nenhum falhou; Sinusoïdale compilado nas duas).
+- Teste QEMU: UEFI chegou à área de trabalho Cascata (barra com o piolho, Dock); BIOS à tela de bloqueio Cascata (sessão aberta e bloqueada por inatividade).
+- Release pré-lançamento: https://github.com/dbtechnologia/PouOS/releases/tag/imagem-1.0-r12 (partes de 1,9 GB + SHA256SUMS + juntar.command/.sh/.bat + LEIA-ME).
+- Causas corrigidas nas rodadas: cache do pkg enchendo a partição de 32 bits; SDK VST3 sem FreeBSD; root_rw_mount=NO herdado do Live;
+  arquivos de sistema/ com dono uid 1001 (o ldconfig ignorava /usr/local/lib → dbus, cupsd, SDDM não iniciavam).
+- Ainda não testado: hardware real (Wi-Fi, vídeo, áudio), edição Leve pelo menu BIOS, crescimento growfs num disco maior.
+- Ainda fora da imagem: modele.gguf, modelos .onnx do PixelLab, llama-server i386.
