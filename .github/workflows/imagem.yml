@@ -28,6 +28,26 @@ jobs:
           df -h / /mnt
       - uses: actions/checkout@v4
 
+      - name: Aplicativos mais recentes (só leitura dos repositórios) e modelos de IA do PixelLab
+        run: |
+          mkdir -p apps-recentes
+          clonar() {  # nome ramo
+            git clone -q --depth 1 -b "$2" "https://github.com/dbtechnologia/$1" "apps-recentes/$1"
+            echo "$1 $2 $(git -C apps-recentes/$1 rev-parse --short HEAD) $(git -C apps-recentes/$1 log -1 --format=%cs)" > apps-recentes/$1.commit
+            rm -rf "apps-recentes/$1/.git"
+          }
+          clonar directeur main
+          clonar sinusoidale main
+          clonar pixellab proxima-sessao
+          cat apps-recentes/*.commit
+          pip install -q numpy onnx onnxruntime opencv-python-headless
+          ( cd apps-recentes/pixellab && python3 scripts/preparar-modelos.py ../pixellab-modelos )
+          ls -l apps-recentes/pixellab-modelos
+          # modelo da IA do pouOS: as partes ficam em ia/modele/ (checkout); confere aqui antes de montar
+          ls ia/modele/modele.gguf.parte* >/dev/null
+          cat ia/modele/modele.gguf.parte* | sha256sum | grep -q "$(awk '$2=="modele.gguf"{print $1}' ia/modele/SHA256SUMS)"
+          echo "modelo da IA conferido"
+
       - name: Montar a imagem (VM FreeBSD 15.1)
         uses: vmactions/freebsd-vm@v1
         with:
@@ -105,6 +125,8 @@ jobs:
           tar -cf - -C saida pouos-1.0.img | xz -T0 -6 | split -b 1900M -d -a 3 --numeric-suffixes=1 - rel/pouos-1.0.img.tar.xz.
           rm -f saida/pouos-1.0.img
           cp imagem/juntar/* rel/
+          # Mac: o GitHub tira a permissão de execução dos arquivos soltos; dentro do zip ela fica
+          ( cd imagem/juntar && chmod 755 juntar.command && zip -q -X ../../rel/juntar-mac.zip juntar.command LEIA-ME.txt )
           ( cd rel && sha256sum pouos-1.0.img.tar.xz.* > SHA256SUMS && cat ../saida/img.sha256 >> SHA256SUMS )
           ls -l rel
 

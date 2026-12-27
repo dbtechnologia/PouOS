@@ -19,6 +19,13 @@ pou_ia32_start() {
   P=/var/run/.pou-iso64   # chemin caché (point) : aucune icône de volume sur le bureau
   mount -p | awk -v p="$P" '$2==p{f=1} END{exit !f}' && return 0
   mkdir -p "$P"
+  # imagem permanente (.img): o modelo está na partição UFS de 64 bits do mesmo disco
+  if [ -f /etc/pou-imagem ] && [ -e /dev/gpt/pouOS ]; then
+    if mount -t ufs -o ro /dev/gpt/pouOS "$P" 2>/dev/null; then
+      [ -f "$P/usr/local/share/pou/ia/modele.gguf" ] && return 0
+      umount "$P"
+    fi
+  fi
   for d in /dev/iso9660/*; do
     case "$d" in *Legere*|*legere*) continue ;; esac
     [ -e "$d" ] || continue

@@ -1,7 +1,8 @@
 pouOS 1.0 — imagem permanente (pouos-1.0.img)
 
 PT-BR  Baixe todas as partes .001, .002… e os arquivos SHA256SUMS e juntar.* na mesma pasta.
-       Mac: dois cliques em juntar.command · Windows: dois cliques em juntar.bat · Linux: sh juntar.sh
+       Mac: abra juntar-mac.zip e dê dois cliques no juntar.command que sai dele
+            (ou no Terminal, dentro da pasta: sh juntar.command) · Windows: dois cliques em juntar.bat · Linux: sh juntar.sh
        Depois grave pouos-1.0.img num pendrive ou disco (balenaEtcher, Rufus modo DD ou dd).
        O sistema usa o disco inteiro e cresce sozinho no primeiro boot. Edição 32 bits (Leve) pelo menu de boot (BIOS).
 PT     Descarregue todas as partes e os ficheiros SHA256SUMS e juntar.* para a mesma pasta. Mac: juntar.command ·
@@ -18,5 +19,6 @@ PL     Pobierz wszystkie części oraz SHA256SUMS i juntar.* do jednego folderu.
        Windows: juntar.bat · Linux: sh juntar.sh. Zapisz pouos-1.0.img na pendrive lub dysk (balenaEtcher, Rufus DD, dd).
 JA     すべてのパーツと SHA256SUMS、juntar.* を同じフォルダーに保存。Mac: juntar.command ·
        Windows: juntar.bat · Linux: sh juntar.sh。pouos-1.0.img を USB メモリかディスクに書き込みます（balenaEtcher、Rufus DD、dd）。
-EN     Download every part plus SHA256SUMS and juntar.* into one folder. Mac: juntar.command ·
+EN     Download every part plus SHA256SUMS and juntar.* into one folder. Mac: open juntar-mac.zip, run juntar.command
+       (or in Terminal: sh juntar.command) ·
        Windows: juntar.bat · Linux: sh juntar.sh. Write pouos-1.0.img to a USB stick or disk (balenaEtcher, Rufus DD mode, dd).

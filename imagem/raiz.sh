@@ -58,22 +58,7 @@ N=$($C pkg query -a '%n' | wc -l)
 log "pacotes instalados: $N; falharam: $(wc -l < "$OUT/pacotes-falharam-$ED.txt"); tamanho $(du -sh "$R" | cut -f1)"
 [ "$N" -ge $(( $(wc -l < /tmp/quer-$ED) * 9 / 10 )) ] || { log "ERRO: menos de 90% dos pacotes instalados"; FALHA=1; }
 
-# 3. Sinusoïdale 1.4.0 (código de apps/, com a correção de 16/12), compilado na própria edição
-$C pkg query -a '%n' | sort > /tmp/antes-$ED
-$C pkg install -y cmake >>"$LOG" 2>&1 || log "aviso: cmake indisponível"
-rm -rf "$R/tmp/sinusoidale"; cp -R "$W/apps/sinusoidale-1.4.0" "$R/tmp/sinusoidale"
-# SDK VST3: o FreeBSD usa o mesmo ramo do Linux (só na cópia de compilação; o código em apps/ fica igual)
-sed -i '' 's/(defined (__linux__) [&][&] __linux__)$/& || defined (__FreeBSD__)/' \
-  "$R/tmp/sinusoidale/third_party/vst3/pluginterfaces/base/fplatform.h"
-grep -q '__FreeBSD__' "$R/tmp/sinusoidale/third_party/vst3/pluginterfaces/base/fplatform.h" || log "aviso: ajuste VST3/FreeBSD não aplicado"
-if chroot "$R" /bin/sh -c 'cd /tmp/sinusoidale && cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local && cmake --build build -j "$(sysctl -n hw.ncpu)" && cmake --install build && strip /usr/local/bin/sinusoidale' >>"$LOG" 2>&1
-then log "Sinusoïdale compilado: $(ls -l "$R/usr/local/bin/sinusoidale" | awk '{print $5}') bytes"
-else log "ERRO: Sinusoïdale não compilou"; FALHA=1; fi
-rm -rf "$R/tmp/sinusoidale"
-# retira só o que entrou para compilar (cmake e dependências novas)
-$C pkg query -a '%n' | sort > /tmp/depois-$ED
-EXTRA=$(comm -13 /tmp/antes-$ED /tmp/depois-$ED | tr '\n' ' ')
-[ -n "$EXTRA" ] && $C pkg delete -y $EXTRA >>"$LOG" 2>&1 || true
+# 3. (os aplicativos Directeur, PixelLab e Sinusoïdale entram na etapa 5b, depois dos arquivos do pouOS)
 $C pkg clean -a -y >/dev/null 2>&1 || true
 umount "$R/var/cache/pkg"; rm -rf "$OUT/pkgcache-$ED"
 
@@ -115,6 +100,74 @@ log "dono da raiz: $(stat -f '%Su:%Sg' "$R"), /usr/local/lib: $(stat -f '%Su:%Sg
 if [ "$DESKTOP" = plasma ]; then chroot "$R" sysrc -f /etc/rc.conf sddm_enable=YES >/dev/null
 else chroot "$R" sysrc -f /etc/rc.conf lightdm_enable=YES >/dev/null; fi
 sed -i '' -e 's|%s/%m (%h)|pouOS/%m (%h)|' "$R/etc/gettytab"
+
+# 5b. aplicativos do pouOS nas versões mais recentes dos repositórios de cada um (lidos, nunca alterados)
+#     apps-recentes/ é clonado pelo workflow; sem ele, ficam as versões de sistema/ (ISO de 16/12)
+APPS="$W/apps-recentes"
+mount -t nullfs "$OUT/pkgcache-$ED" "$R/var/cache/pkg" 2>/dev/null || { mkdir -p "$OUT/pkgcache-$ED"; mount -t nullfs "$OUT/pkgcache-$ED" "$R/var/cache/pkg"; }
+instalar_pkg() {   # $1 = pacote .pkg local: instala as dependências que faltarem e o pacote
+  cp "$1" "$R/tmp/"; f="/tmp/$(basename "$1")"
+  faltam=""
+  for d in $(chroot "$R" pkg query -F "$f" '%dn'); do chroot "$R" pkg info -e "$d" || faltam="$faltam $d"; done
+  [ -z "$faltam" ] || $C pkg install -y $faltam >>"$LOG" 2>&1 || log "aviso: dependências não instaladas:$faltam"
+  $C pkg add -f "$f" >>"$LOG" 2>&1; r=$?; rm -f "$R$f"; return $r
+}
+$C pkg query -a '%n' | sort > /tmp/antes-$ED
+if [ -d "$APPS/directeur" ]; then
+  case $ED in amd64) DP="$APPS/directeur/pacotes/freebsd15-amd64/All";; *) DP="$APPS/directeur/pacotes/freebsd14-i386/All";; esac
+  PK=$(ls "$DP"/directeur-*.pkg 2>/dev/null | sort -V | tail -1)
+  rm -rf "$R/usr/local/share/directeur"
+  if [ -n "$PK" ] && instalar_pkg "$PK"; then log "Directeur: $(basename "$PK") ($(cat "$APPS/directeur.commit"))"
+  else log "ERRO: Directeur não instalou"; FALHA=1; fi
+fi
+if [ -d "$APPS/pixellab" ]; then
+  case $ED in amd64) PE=pouos64;; *) PE=pouos32;; esac
+  rm -rf "$R/tmp/pixellab" "$R/tmp/pixellab-modelos"
+  cp -R "$APPS/pixellab" "$R/tmp/pixellab"; cp -R "$APPS/pixellab-modelos" "$R/tmp/pixellab-modelos"
+  if chroot "$R" /bin/sh /tmp/pixellab/packaging/pouos/montar-pacote.sh $PE /tmp/pixellab-modelos >>"$LOG" 2>&1; then
+    PK=$(ls "$R"/tmp/pixellab/dist/pixellab-*-$PE.pkg | tail -1)
+    rm -rf "$R/usr/local/share/pixellab"
+    if instalar_pkg "$PK"; then log "PixelLab: $(basename "$PK") com os modelos de IA ($(cat "$APPS/pixellab.commit"))"
+    else log "ERRO: PixelLab não instalou"; FALHA=1; fi
+  else log "ERRO: pacote do PixelLab não foi montado"; FALHA=1; fi
+  rm -rf "$R/tmp/pixellab" "$R/tmp/pixellab-modelos"
+fi
+SRC_SINU="$W/apps/sinusoidale-1.4.0"; [ -d "$APPS/sinusoidale" ] && SRC_SINU="$APPS/sinusoidale"
+$C pkg install -y cmake >>"$LOG" 2>&1 || log "aviso: cmake indisponível"
+rm -rf "$R/tmp/sinusoidale"; cp -R "$SRC_SINU" "$R/tmp/sinusoidale"
+# SDK VST3: o FreeBSD usa o mesmo ramo do Linux (só na cópia de compilação; o repositório fica igual)
+sed -i '' 's/(defined (__linux__) [&][&] __linux__)$/& || defined (__FreeBSD__)/' \
+  "$R/tmp/sinusoidale/third_party/vst3/pluginterfaces/base/fplatform.h"
+grep -q '__FreeBSD__' "$R/tmp/sinusoidale/third_party/vst3/pluginterfaces/base/fplatform.h" || log "aviso: ajuste VST3/FreeBSD não aplicado"
+if chroot "$R" /bin/sh -c 'cd /tmp/sinusoidale && cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local && cmake --build build -j "$(sysctl -n hw.ncpu)" && cmake --install build && strip /usr/local/bin/sinusoidale' >>"$LOG" 2>&1
+then log "Sinusoïdale $(sed -n 's/^project(sinusoidale VERSION \([0-9.]*\).*/\1/p' "$SRC_SINU/CMakeLists.txt") compilado: $(ls -l "$R/usr/local/bin/sinusoidale" | awk '{print $5}') bytes"
+  if [ -f "$R/tmp/sinusoidale/packaging/pouos/aplicar-no-pouos.sh" ]; then
+    chroot "$R" /bin/sh /tmp/sinusoidale/packaging/pouos/aplicar-no-pouos.sh >>"$LOG" 2>&1 && log "Sinusoïdale integrado ao Governador" || log "aviso: integração com o Governador não aplicada"
+  fi
+else log "ERRO: Sinusoïdale não compilou"; FALHA=1; fi
+rm -rf "$R/tmp/sinusoidale"
+# retira só o que entrou para compilar (cmake e dependências novas), nunca dependências dos aplicativos
+$C pkg query -a '%n' | sort > /tmp/depois-$ED
+EXTRA=$(comm -13 /tmp/antes-$ED /tmp/depois-$ED | grep -E '^(cmake|cmake-core|cmake-doc|cmake-man|jsoncpp|libuv|rhash)$' | tr '\n' ' ')
+[ -n "$EXTRA" ] && $C pkg delete -y $EXTRA >>"$LOG" 2>&1 || true
+$C pkg clean -a -y >/dev/null 2>&1 || true
+umount "$R/var/cache/pkg"; rm -rf "$OUT/pkgcache-$ED"
+
+# 5c. IA nativa do pouOS (ia/ no código-fonte)
+mkdir -p "$R/usr/local/share/pou/ia"
+if [ "$ED" = amd64 ]; then
+  if ls "$W"/ia/modele/modele.gguf.parte* >/dev/null 2>&1; then
+    cat "$W"/ia/modele/modele.gguf.parte* > "$R/usr/local/share/pou/ia/modele.gguf"
+    want=$(awk '$2=="modele.gguf"{print $1}' "$W/ia/modele/SHA256SUMS")
+    if [ "$(sha256 -q "$R/usr/local/share/pou/ia/modele.gguf")" = "$want" ]; then log "IA: modelo instalado e conferido ($want)"
+    else log "ERRO: modelo da IA não confere"; FALHA=1; fi
+  else log "ERRO: ia/modele/ ausente no código-fonte"; FALHA=1; fi
+  [ -x "$R/usr/local/bin/llama-server" ] && log "IA: llama-server do pacote llama-cpp" || { log "ERRO: llama-server ausente (64 bits)"; FALHA=1; }
+else
+  install -m 0755 "$W/ia/llama-i386/llama-server" "$R/usr/local/bin/llama-server"
+  log "IA: llama-server de 32 bits instalado; o modelo é lido da partição de 64 bits (pou_ia32)"
+fi
+chmod 0644 "$R/usr/local/share/pou/ia/modele.gguf" 2>/dev/null || true
 
 # 6. sistema permanente: sem instaladores (cópias guardadas), raiz UFS2 gravável
 RET="$R/usr/local/share/pou/retirados"
