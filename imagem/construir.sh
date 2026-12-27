@@ -27,6 +27,25 @@ M64=$(rascunho amd64 40 pouOS);       mkdir -p /mnt/r64; mount -o noatime /dev/$
 sh "$W/imagem/raiz.sh" i386 /mnt/r32 || { log "ERRO na raiz i386 (ver relatorio-i386.txt)"; FALHA=1; }
 sh "$W/imagem/raiz.sh" amd64 /mnt/r64 || { log "ERRO na raiz amd64 (ver relatorio-amd64.txt)"; FALHA=1; }
 
+# 1b. manifesto de cada edição montada (caminho, tamanho, sha256) para comparar com a ISO de 16/12
+manifesto() {  # $1 raiz  $2 edição
+  T=$(printf '\t')
+  ( cd "$1" && find -x . -type f ! -path './dev/*' -print0 | xargs -0 stat -f "%N${T}%z" ) 2>>"$LOG" | sort -t "$T" -k1,1 > /tmp/tam-$2
+  ( cd "$1" && find -x . -type f ! -path './dev/*' -print0 | xargs -0 sha256 -r ) 2>>"$LOG" \
+    | awk -v T="$T" '{h=$1; $1=""; sub(/^ /,""); print $0 T h}' | sort -t "$T" -k1,1 > /tmp/sha-$2
+  join -t "$T" /tmp/tam-$2 /tmp/sha-$2 | sed 's|^\./|/|' > "$OUT/manifesto-$2.tsv"
+  ( cd "$1" && find -x . -type l ! -path './dev/*' ) | sed "s|^\./|/|; s/\$/${T}0${T}L/" >> "$OUT/manifesto-$2.tsv"
+  log "manifesto $2: $(wc -l < "$OUT/manifesto-$2.tsv") arquivos"
+}
+manifesto /mnt/r64 amd64
+manifesto /mnt/r32 i386
+if [ "${MANIFESTO_SO:-0}" = 1 ]; then
+  umount /mnt/r64; umount /mnt/r32
+  mdconfig -d -u ${M64#md}; mdconfig -d -u ${M32#md}; rm -f "$OUT"/rascunho-*.ufs
+  log "só manifesto: imagem não montada"
+  [ "$FALHA" = 0 ]; exit $?
+fi
+
 # 2. tamanhos justos: ocupado + 7 % (metadados e reserva mínima de 2 % do UFS) + 512 MiB, em MiB inteiros
 #    (no primeiro boot pou_disque amplia as duas partições, então a imagem não precisa de folga)
 U64=$(df -m /mnt/r64 | awk 'NR==2{print $3}'); U32=$(df -m /mnt/r32 | awk 'NR==2{print $3}')

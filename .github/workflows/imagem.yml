@@ -5,6 +5,9 @@ on:
       publicar:
         description: "Publicar numa Release (sim/nao)"
         default: "sim"
+      etapa:
+        description: "imagem ou manifesto (só a lista de arquivos, para comparar com a ISO de 16/12)"
+        default: "imagem"
   push:
     branches: [proxima-sessao]
     paths: ['imagem/**', 'sistema/**', 'construcao/**', 'ia/**', 'pacotes/**', '.github/workflows/imagem.yml']
@@ -48,6 +51,12 @@ jobs:
           cat ia/modele/modele.gguf.parte* | sha256sum | grep -q "$(awk '$2=="modele.gguf"{print $1}' ia/modele/SHA256SUMS)"
           echo "modelo da IA conferido"
 
+      - name: Modo (imagem ou só manifesto)
+        run: |
+          if [ "${{ inputs.etapa }}" = manifesto ] || echo "${{ github.event.head_commit.message }}" | grep -q '\[manifesto\]'; then
+            echo "MANIFESTO_SO=1" >> $GITHUB_ENV; echo "só manifesto"
+          else echo "MANIFESTO_SO=0" >> $GITHUB_ENV; fi
+
       - name: Montar a imagem (VM FreeBSD 15.1)
         uses: vmactions/freebsd-vm@v1
         with:
@@ -55,11 +64,12 @@ jobs:
           usesh: true
           sync: nfs
           mem: 8192
+          envs: 'MANIFESTO_SO'
           run: |
             sh imagem/construir.sh
 
       - name: Testar o boot (QEMU, BIOS e UEFI)
-        if: success()
+        if: env.MANIFESTO_SO != '1' && (success())
         run: |
           sudo apt-get -qq update && sudo apt-get -qq install -y qemu-system-x86 qemu-utils ovmf imagemagick socat >/dev/null
           IMG=$PWD/saida/pouos-1.0.img
@@ -118,9 +128,10 @@ jobs:
             saida/img.sha256
             saida/serial-*.txt
             saida/diag-*
+            saida/manifesto-*.tsv
 
       - name: Compactar e dividir (< 2 GiB por parte)
-        if: success() && (github.event_name == 'push' || inputs.publicar == 'sim')
+        if: env.MANIFESTO_SO != '1' && (success() && (github.event_name == 'push' || inputs.publicar == 'sim'))
         run: |
           mkdir -p rel
           tar -cf - -C saida pouos-1.0.img | xz -T0 -6 | split -b 1900M -d -a 3 --numeric-suffixes=1 - rel/pouos-1.0.img.tar.xz.
@@ -132,7 +143,7 @@ jobs:
           ls -l rel
 
       - name: Partes como artefato (cópia de segurança, 30 dias)
-        if: success() && (github.event_name == 'push' || inputs.publicar == 'sim')
+        if: env.MANIFESTO_SO != '1' && (success() && (github.event_name == 'push' || inputs.publicar == 'sim'))
         uses: actions/upload-artifact@v4
         with:
           name: pouos-1.0-img-partes-copia
@@ -143,7 +154,7 @@ jobs:
       - name: Publicar a Release
         id: release
         continue-on-error: true
-        if: success() && (github.event_name == 'push' || inputs.publicar == 'sim')
+        if: env.MANIFESTO_SO != '1' && (success() && (github.event_name == 'push' || inputs.publicar == 'sim'))
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
