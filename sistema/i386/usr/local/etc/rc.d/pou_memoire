@@ -45,6 +45,9 @@ pou_memoire_start() {
     [ $libre_mo -ge 10240 ] && [ $voulu -lt 2048 ] && voulu=2048
     [ $voulu -gt 65536 ] && voulu=65536
   fi
+  # complément de mémoire vidéo (pou-memvideo) : le Flacon ne descend jamais en dessous, s'il reste de la place
+  comp=$(. /var/db/pou/memoire-video 2>/dev/null; echo "${VIDEO_COMPLEMENT_MO:-0}")
+  if [ "${comp:-0}" -gt $voulu ] && [ $(( libre_mo / 2 )) -ge "$comp" ]; then voulu=$comp; fi
   voulu=$(( voulu / 16 * 16 ))
   if [ $voulu -lt 256 ]; then
     logger -t pouOS "mémoire complémentaire : espace libre insuffisant (${libre_mo} Mo), non créée"

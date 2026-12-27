@@ -1,0 +1,72 @@
+#!/bin/sh
+# pouOS — mémoire vidéo complétée à 2048 Mo (adaptation au FreeBSD de la méthode « VRAM » des hackintosh).
+#
+# Sur hackintosh, le patch de la HD 3000 change la quantité de mémoire que le pilote vidéo d'Apple a le droit
+# de prendre dans la RAM (ex. 512 Mo -> 2048 Mo). Sous pouOS (noyau FreeBSD, pilotes drm-kmod) il n'y a pas de
+# plafond de ce genre à corriger : la carte utilise la RAM selon ses besoins et le noyau peut envoyer ces pages
+# vers l'échange. La traduction pouOS est donc :
+#   1. TOUTE carte dont la mémoire vidéo d'origine est inférieure à 2048 Mo (intégrée Intel/AMD, dédiée avec peu
+#      de VRAM, virtuelle, rendu logiciel) reçoit un complément = 2048 - VRAM d'origine ;
+#   2. le complément est garanti par le Flacon (sa réserve ne descend jamais en dessous), pour que la mémoire
+#      vidéo partagée ne manque jamais quand la RAM est pleine ;
+#   3. là où le pilote a un plafond réglable, il est ouvert avant le chargement :
+#      radeonkms : fenêtre GART (hw.radeon.gartsize) portée à la puissance de 2 qui couvre le complément ;
+#      amdgpu : GTT par défaut >= 3 Go (déjà au-delà) ; i915 (Intel HD 2000/3000/4000…) : GTT matériel de 2 Go,
+#      pages prises dans la RAM et échangeables : rien à forcer ; nvidia : gère seul la mémoire système.
+#   4. Eau et le panneau Flacon affichent VRAM d'origine, complément et total (pou-couches memgpu).
+# Usage : pou-memvideo avant <vendeur>   (avant de charger le pilote : règle les plafonds)
+#         pou-memvideo apres <pilote>    (après : mesure la VRAM réelle et écrit /var/db/pou/memoire-video)
+CIBLE=2048
+F=/var/db/pou/memoire-video
+mkdir -p /var/db/pou
+
+vram_mesuree() {
+  d=$(cat /var/run/dmesg.boot 2>/dev/null; dmesg 2>/dev/null)
+  v=$(echo "$d" | sed -n 's/.*VRAM: \([0-9]*\)M.*/\1/p; s/.*Detected VRAM RAM=\([0-9]*\)M.*/\1/p; s/.*\] \([0-9]*\)M of VRAM memory ready.*/\1/p' | sort -n | tail -1)
+  if [ -z "$v" ] && command -v nvidia-smi >/dev/null 2>&1; then
+    v=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | sort -n | tail -1)
+  fi
+  echo "${v:-0}"
+}
+
+case "${1:-}" in
+avant)
+  vend="${2:-}"
+  VRAM_MO=0; [ -r $F ] && . $F
+  if [ "$vend" = 0x1002 ] && [ "${VRAM_MO:-0}" -gt 0 ] && [ "$VRAM_MO" -lt $CIBLE ]; then
+    besoin=$(( CIBLE - VRAM_MO )); g=512
+    while [ $g -lt $besoin ] && [ $g -lt 2048 ]; do g=$(( g * 2 )); done
+    kenv -q hw.radeon.gartsize >/dev/null 2>&1 || kenv hw.radeon.gartsize=$g >/dev/null 2>&1
+  fi
+  ;;
+apres)
+  pil="${2:-}"
+  v=$(vram_mesuree)
+  stolen=0
+  case "$pil" in
+    i915kms) type=integree; v=0
+             stolen=$(( ( $(sysctl -n hw.realmem 2>/dev/null || echo 0) - $(sysctl -n hw.physmem 2>/dev/null || echo 0) ) / 1048576 ))
+             [ $stolen -gt 1024 ] && stolen=0 ;;
+    amdgpu|radeonkms) if [ "$v" -gt 0 ] && [ "$v" -le 1024 ] && dmesg 2>/dev/null | grep -qiE "APU|Kaveri|Carrizo|Raven|Renoir|Picasso|Cezanne|Rembrandt|Phoenix|Mullins|Kabini|Beema"; then type=integree; else type=dediee; fi ;;
+    nvidia-modeset) type=dediee ;;
+    vmwgfx) type=virtuelle ;;
+    *) type=logiciel; v=0 ;;
+  esac
+  base=$v; [ "$type" = integree ] && base=$(( v > stolen ? v : stolen ))
+  comp=0; [ "$base" -lt $CIBLE ] && comp=$(( CIBLE - base ))
+  cat > $F.tmp <<EOF
+# écrit par pou-memvideo au démarrage
+VIDEO_PILOTE=$pil
+VIDEO_TYPE=$type
+VRAM_MO=$v
+VIDEO_RESERVE_FW_MO=$stolen
+VIDEO_CIBLE_MO=$CIBLE
+VIDEO_COMPLEMENT_MO=$comp
+GART_MO=$(kenv -q hw.radeon.gartsize 2>/dev/null || echo 0)
+EOF
+  mv $F.tmp $F
+  logger -t pouOS "mémoire vidéo : ${type}, ${base} Mo d'origine, complément Flacon ${comp} Mo (total ${CIBLE} Mo)" 2>/dev/null || true
+  ;;
+*) echo "usage: pou-memvideo avant <vendeur> | apres <pilote>" >&2; exit 2 ;;
+esac
+exit 0
