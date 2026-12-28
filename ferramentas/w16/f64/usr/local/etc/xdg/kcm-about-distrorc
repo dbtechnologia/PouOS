@@ -1,0 +1,5 @@
+[General]
+Name=pouOS
+Version=1.0
+LogoPath=/usr/local/share/pou/pou-logo-couleur.png
+Variant=FreeBSD 15.1

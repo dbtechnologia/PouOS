@@ -1,0 +1,6 @@
+// Intégration native avec Plasma (KDE) : sélecteur de fichiers et ouverture des fichiers par KDE (xdg-desktop-portal-kde).
+// L'extension « Plasma Integration » est installée d'office et hors ligne par /usr/local/lib/firefox/distribution/policies.json
+// (contrôles multimédia dans Plasma et sur l'écran verrouillé, téléchargements dans les notifications, onglets dans la recherche).
+defaultPref("widget.use-xdg-desktop-portal.file-picker", 1);
+defaultPref("widget.use-xdg-desktop-portal.mime-handler", 1);
+defaultPref("media.hardwaremediakeys.enabled", true);

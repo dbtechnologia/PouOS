@@ -1,0 +1,10 @@
+Base des paquets installés (/var/db/pkg/local.sqlite)
+
+Les paquets de l'ISO sont extraits sans pkg ; sans cette base, la Boutique et les mises à jour ne savent pas ce qui est installé.
+reg.sh enregistre chaque manifeste (+MANIFEST de chaque paquet, dossier man/) avec « pkg register » et marque comme
+installés « à la main » (non automatiques) les paquets listés dans top.txt.
+
+Procédure (pkg doit tourner sous FreeBSD, par ex. la VM de test) :
+ 1. Préparer un disque FAT : pkg-static, man/*.json, top.txt, reg.sh.
+ 2. Dans FreeBSD : mount -t msdosfs /dev/<disque> /mnt && sh /mnt/reg.sh
+ 3. Récupérer /mnt/db/local.sqlite et le placer dans <racine>/var/db/pkg/ avant la construction de l'ISO.

@@ -1,0 +1,6 @@
+
+; pouOS — tampons audio : priorité haute ; fragments plus longs sur les PC 32 bits (jamais de coupure si le processeur est chargé)
+high-priority = yes
+realtime-scheduling = yes
+default-fragments = 6
+default-fragment-size-msec = 15

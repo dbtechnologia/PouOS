@@ -1,0 +1,59 @@
+# pouOS — catalogue des pilotes regroupés en paquets .kext (style macOS).
+# famille|fabricant|génération|nom|modules (ordre de chargement)|correspondance PCI|description
+# Correspondance PCI : vendeur:classe (hex, sans 0x), « usb » ou « - ». Plusieurs : séparées par « , ».
+IOGraphicsFamily|Intel|Gen4-Gen12 (GMA 4500 a Iris Xe, Arc)|IntelGraphics|dmabuf,drm,i915kms|8086:03|Graphisme Intel (KMS, acceleration 3D)
+IOGraphicsFamily|AMD|GCN1-GCN2 (Radeon HD 7000, R7/R9 200)|AMDRadeonLegacy|dmabuf,drm,ttm,radeonkms|1002:03|Graphisme AMD Radeon anciennes generations
+IOGraphicsFamily|AMD|GCN3-RDNA3 (R9 300, RX 400 a RX 7000, APU Ryzen)|AMDGPU|dmabuf,drm,ttm,amdgpu|1002:03|Graphisme AMD moderne
+IOGraphicsFamily|Oracle|VirtualBox|VirtualBoxGuest|vboxguest,vboxvfs|80ee:-|Integration VirtualBox (dossiers partages)
+IONetworkingFamily|Intel|PRO/1000, I21x, I22x|IntelEthernet|if_em|8086:02|Ethernet Intel 1 Gbit/s
+IONetworkingFamily|Intel|I350, 82576 (serveurs)|IntelEthernetIGB|if_igb|8086:02|Ethernet Intel serveur
+IONetworkingFamily|Intel|82599, X5xx (10 Gbit/s)|IntelEthernet10G|if_ix|8086:02|Ethernet Intel 10 Gbit/s
+IONetworkingFamily|Realtek|RTL8111, RTL8168, RTL8125|RealtekEthernet|if_re|10ec:02|Ethernet Realtek
+IONetworkingFamily|Realtek|RTL8139|RealtekEthernetLegacy|if_rl|10ec:02|Ethernet Realtek ancien
+IONetworkingFamily|Broadcom|NetXtreme BCM57xx|BroadcomEthernet|if_bge|14e4:02|Ethernet Broadcom
+IONetworkingFamily|Qualcomm Atheros|AR813x-AR816x, Killer E2x00|AtherosEthernet|if_alc,if_age,if_ale|1969:02|Ethernet Atheros / Killer
+IONetworkingFamily|Marvell|Yukon II|MarvellYukon|if_msk|11ab:02|Ethernet Marvell
+IONetworkingFamily|NVIDIA|nForce|NVIDIAEthernet|if_nfe|10de:02|Ethernet nForce
+IONetworkingFamily|VIA|Rhine|VIAEthernet|if_vr|1106:02|Ethernet VIA
+IONetworkingFamily|Red Hat|VirtIO|VirtIONet|if_vtnet|1af4:02|Reseau des machines virtuelles
+IO80211Family|Intel|Wi-Fi 6/6E/7 (AX200 a BE200)|IntelWiFi|if_iwlwifi|8086:0280|Wi-Fi Intel recent
+IO80211Family|Intel|Wi-Fi 5 (7260 a 9560)|IntelWiFi5|if_iwm|8086:0280|Wi-Fi Intel AC
+IO80211Family|Intel|Wi-Fi 4 (4965 a 6x50)|IntelWiFi4|if_iwn|8086:0280|Wi-Fi Intel N
+IO80211Family|Realtek|RTW88 (RTL8822, RTL8821C)|RealtekRTW88|if_rtw88|10ec:0280|Wi-Fi Realtek AC
+IO80211Family|Realtek|RTW89 (RTL8852)|RealtekRTW89|if_rtw89|10ec:0280|Wi-Fi Realtek AX
+IO80211Family|Realtek|RTL8188/8192 PCIe|RealtekRTWN|if_rtwn_pci|10ec:0280|Wi-Fi Realtek N
+IO80211Family|Realtek|RTL8188/8192/8812 USB|RealtekRTWNUSB|if_rtwn_usb|usb|Cle Wi-Fi USB Realtek
+IO80211Family|Qualcomm Atheros|AR5xxx a AR9xxx|AtherosWiFi|if_ath|168c:0280|Wi-Fi Atheros
+IO80211Family|Broadcom|BCM43xx|BroadcomWiFi|if_bwn,if_bwi|14e4:0280|Wi-Fi Broadcom
+IO80211Family|Ralink/MediaTek|RT2xxx, RT3xxx, RT5xxx USB|RalinkUSB|if_run,if_ral|usb|Cle Wi-Fi USB Ralink
+IO80211Family|MediaTek|MT7601U USB|MediaTekUSB|if_mtw|usb|Cle Wi-Fi USB MediaTek
+IOUSBNetworkingFamily|Android|RNDIS / CDC|AndroidTethering|if_urndis,if_cdce|usb|Internet par cable USB (Android)
+IOUSBNetworkingFamily|Apple|iPhone, iPad|iPhoneTethering|if_ipheth|usb|Internet par cable USB (iPhone)
+IOUSBNetworkingFamily|ASIX/Realtek|Adaptateurs USB Ethernet|USBEthernet|if_axe,if_axge,if_ure|usb|Adaptateurs Ethernet USB
+IOAudioFamily|Intel/AMD/NVIDIA/Realtek|HD Audio (codecs integres, HDMI)|HDAudio|snd_hda|8086:0403,1002:0403,1022:0403,10de:0403|Son integre et HDMI, sortie bit-perfect
+IOAudioFamily|USB Audio Class|Interfaces et DAC USB 1.0/2.0|USBAudio|snd_uaudio|usb|Cartes son et DAC USB (sans perte)
+IOAudioFamily|RME|HDSP / HDSPe|RMEAudio|snd_hdsp,snd_hdspe|10ee:04|Interfaces audio professionnelles RME
+IOAudioFamily|VIA|Envy24 (ICE1712/1724)|Envy24Audio|snd_envy24,snd_envy24ht|1412:04|Cartes son Envy24
+IOAudioFamily|Creative|EMU10K1/EMU10K2|CreativeAudio|snd_emu10kx|1102:04|Sound Blaster Live/Audigy
+IOAudioFamily|Divers|Cartes son anciennes|LegacyAudio|snd_driver|-|Pilotes de cartes son anciennes
+IOBluetoothFamily|Generique|USB Bluetooth (HCI)|BluetoothUSB|ng_bluetooth,ng_hci,ng_l2cap,ng_btsocket,ng_ubt|usb|Bluetooth USB et integre
+IOBluetoothFamily|Broadcom|BCM2033|BroadcomBluetoothFirmware|ubtbcmfw|usb|Micrologiciel Bluetooth Broadcom
+IOStorageFamily|Generique|SATA AHCI|AHCI|ahci|-:0106|Disques SATA
+IOStorageFamily|Generique|NVMe|NVMe|nvme|-:0108|SSD NVMe
+IOStorageFamily|Generique|Lecteurs SD/MMC|SDCard|sdhci_pci,mmcsd|-:0805|Cartes SD
+IOStorageFamily|Generique|Stockage USB|USBMassStorage|umass|usb|Cles et disques USB
+IOStorageFamily|Systemes de fichiers|ext2/3/4, FAT, exFAT (FUSE), UDF, ISO, ZFS|FileSystems|ext2fs,msdosfs,fusefs,udf,cd9660,zfs|-|Lecture/ecriture des disques d'autres systemes
+IOHIDFamily|Generique|Claviers, souris, pave tactile USB|USBHID|usbhid,hms,hkbd,hidmap|usb|Peripheriques d'entree USB
+IOHIDFamily|Intel|I2C (pave tactile des portables)|I2CHID|ig4,iichid|8086:0c80|Paves tactiles I2C
+ACPIPlatformFamily|Intel|Capteurs de temperature|IntelSensors|coretemp|8086:-|Temperature du processeur Intel
+ACPIPlatformFamily|AMD|Capteurs de temperature|AMDSensors|amdtemp|1022:-|Temperature du processeur AMD
+ACPIPlatformFamily|Lenovo|ThinkPad|ThinkPadACPI|acpi_ibm|-|Touches et voyants ThinkPad
+ACPIPlatformFamily|ASUS|Portables ASUS|ASUSACPI|acpi_asus,acpi_asus_wmi|-|Touches de fonction ASUS
+ACPIPlatformFamily|HP|Portables HP|HPACPI|acpi_hp|-|Touches de fonction HP
+ACPIPlatformFamily|Sony|VAIO|SonyACPI|acpi_sony|-|Touches de fonction Sony
+ACPIPlatformFamily|Toshiba|Portables Toshiba|ToshibaACPI|acpi_toshiba|-|Touches de fonction Toshiba
+ACPIPlatformFamily|Generique|Luminosite de l'ecran|ACPIVideo|acpi_video|-|Reglage de la luminosite
+VirtualizationFamily|Red Hat|VirtIO|VirtIO|virtio,virtio_pci,virtio_blk,virtio_scsi,virtio_balloon,virtio_random,virtio_console|1af4:-|Peripheriques des machines virtuelles
+VirtualizationFamily|VMware|VMCI|VMwareVMCI|vmci|15ad:-|Integration VMware
+ACPIPlatformFamily|Apple|SMC des Mac Intel (ventilateurs, capteurs, clavier retro-eclaire)|AppleSMC|asmc|-|Ventilateurs, temperatures et retroeclairage des Mac Intel
+IOHIDFamily|Apple|Pave tactile USB des anciens MacBook|AppleUSBTrackpad|atp|usb|Pave tactile Apple USB

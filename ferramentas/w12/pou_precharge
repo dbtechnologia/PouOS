@@ -1,0 +1,31 @@
+#!/bin/sh
+#
+# PROVIDE: pou_precharge
+# REQUIRE: FILESYSTEMS
+# BEFORE: pou_detect
+# KEYWORD: nojail
+#
+# Pré-lecture du démarrage : les bibliothèques, programmes et polices dont la session graphique a besoin sont lus
+# d'avance, dans l'ordre où ils sont rangés sur le support (lecture continue au lieu de milliers de petites lectures
+# éparpillées). Sur une clé USB ou un disque dur, c'est l'essentiel de l'attente avant le bureau.
+# En arrière-plan, priorité basse ; rien n'est écrit ; ignoré sous 1,5 Go de mémoire.
+# Désactiver : touch /var/db/pou/sans-precharge-demarrage
+. /etc/rc.subr
+
+name="pou_precharge"
+start_cmd="pou_precharge_start"
+stop_cmd=":"
+
+L=/usr/local/etc/pou/precharge-demarrage.list
+
+pou_precharge_start()
+{
+	[ -r "$L" ] || return 0
+	[ -f /var/db/pou/sans-precharge-demarrage ] && return 0
+	[ "$(sysctl -n hw.physmem)" -ge 1610612736 ] || return 0
+	( tr '\n' '\0' < "$L" | nice -n 10 xargs -0 cat > /dev/null 2>&1 ) &
+	return 0
+}
+
+load_rc_config $name
+run_rc_command "$1"

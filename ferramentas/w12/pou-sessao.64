@@ -1,0 +1,82 @@
+#!/usr/local/bin/python3.12
+"""pou-sessao — Sessão e energia de pouOS (Dock, Launchpad e menu de aplicativos).
+
+Uma janela pequena, no estilo do Mac, com: Bloquear, Trocar de usuário, Sair da sessão,
+Suspender, Hibernar, Reiniciar e Desligar. Cada botão chama « pou-session » (Plasma no
+64 bits, XFCE no 32 bits), que fecha os aplicativos corretamente antes de agir.
+  pou-sessao [acao]     sem argumento : abre a janela ; com uma ação : executa direto
+"""
+import os, subprocess, sys
+
+LANGUES = ["fr", "ptbr", "pt", "es", "it", "de", "pl", "ja", "en"]
+TR = {
+ "titre": ["Session", "Sessão", "Sessão", "Sesión", "Sessione", "Sitzung", "Sesja", "セッション", "Session"],
+ "verrouiller": ["Verrouiller", "Bloquear", "Bloquear", "Bloquear", "Blocca", "Sperren", "Zablokuj", "ロック", "Lock"],
+ "changer": ["Changer d'utilisateur", "Trocar de usuário", "Mudar de utilizador", "Cambiar de usuario", "Cambia utente", "Benutzer wechseln", "Przełącz użytkownika", "ユーザを切り替え", "Switch user"],
+ "deconnecter": ["Fermer la session", "Sair da sessão", "Terminar sessão", "Cerrar sesión", "Esci", "Abmelden", "Wyloguj", "ログアウト", "Log out"],
+ "veille": ["Suspendre", "Suspender", "Suspender", "Suspender", "Sospendi", "Bereitschaft", "Uśpij", "スリープ", "Sleep"],
+ "hiberner": ["Hiberner", "Hibernar", "Hibernar", "Hibernar", "Iberna", "Ruhezustand", "Hibernuj", "ハイバネート", "Hibernate"],
+ "redemarrer": ["Redémarrer", "Reiniciar", "Reiniciar", "Reiniciar", "Riavvia", "Neu starten", "Uruchom ponownie", "再起動", "Restart"],
+ "eteindre": ["Éteindre", "Desligar", "Desligar", "Apagar", "Spegni", "Ausschalten", "Wyłącz", "シャットダウン", "Shut down"],
+ "hib_note": ["Si l'ordinateur ne gère pas l'hibernation, il se met en veille.", "Se o computador não tiver hibernação, ele entra em suspensão.", "Se o computador não tiver hibernação, entra em suspensão.", "Si el equipo no admite hibernación, se suspende.", "Se il computer non supporta l'ibernazione, va in sospensione.", "Ohne Ruhezustand-Unterstützung geht der Computer in Bereitschaft.", "Bez obsługi hibernacji komputer zostanie uśpiony.", "ハイバネート非対応の場合はスリープします。", "If the computer can't hibernate, it goes to sleep."],
+}
+ICONES = {"verrouiller": "system-lock-screen", "changer": "system-switch-user", "deconnecter": "system-log-out",
+          "veille": "system-suspend", "hiberner": "system-suspend-hibernate", "redemarrer": "system-reboot",
+          "eteindre": "system-shutdown"}
+ORDRE = ["verrouiller", "changer", "deconnecter", "veille", "hiberner", "redemarrer", "eteindre"]
+
+
+def langue():
+    try:
+        v = subprocess.run(["kenv", "-q", "pou.lang"], capture_output=True, text=True).stdout.strip()
+    except OSError:
+        v = ""
+    for var in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        l = os.environ.get(var, "")
+        if l:
+            l = l.split(".")[0]
+            if l.startswith("pt_BR"):
+                return "ptbr"
+            if l[:2] in LANGUES:
+                return l[:2]
+    return v if v in LANGUES else "fr"
+
+
+LNG = langue()
+
+
+def t(c):
+    return TR[c][LANGUES.index(LNG)]
+
+
+def agir(a):
+    subprocess.Popen(["/usr/local/bin/pou-session", a], start_new_session=True)
+
+
+def main(argv):
+    if len(argv) > 1:
+        if argv[1] in ORDRE:
+            agir(argv[1]); return 0
+        print(__doc__); return 2
+    from PyQt6.QtCore import Qt, QSize
+    from PyQt6.QtGui import QIcon
+    from PyQt6.QtWidgets import QApplication, QDialog, QGridLayout, QToolButton, QLabel, QVBoxLayout
+    app = QApplication(sys.argv)
+    app.setDesktopFileName("pou-sessao")
+    d = QDialog(); d.setWindowTitle(t("titre")); d.setWindowIcon(QIcon.fromTheme("system-shutdown"))
+    v = QVBoxLayout(d); v.setContentsMargins(18, 18, 18, 14); v.setSpacing(10)
+    g = QGridLayout(); g.setSpacing(8); v.addLayout(g)
+    for i, a in enumerate(ORDRE):
+        b = QToolButton(); b.setText(t(a)); b.setIcon(QIcon.fromTheme(ICONES[a]))
+        b.setIconSize(QSize(40, 40)); b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+        b.setMinimumSize(112, 84); b.setAutoRaise(True); b.setAccessibleName(t(a))
+        b.clicked.connect(lambda _=False, x=a: (d.close(), agir(x)))
+        g.addWidget(b, i // 4, i % 4)
+    n = QLabel(t("hib_note")); n.setWordWrap(True); n.setStyleSheet("color: palette(mid); font-size: 11px")
+    v.addWidget(n)
+    d.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

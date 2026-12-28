@@ -1,0 +1,5 @@
+NAME="pouOS"
+EDITION="pouos-legere"
+VERSION="1.0"
+ARCH="i386"
+FREEBSD="14.5-RELEASE"

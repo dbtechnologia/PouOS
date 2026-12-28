@@ -1,0 +1,6 @@
+[main]
+# pouOS : pré-chargement (ms) des fichiers, des flux réseau, des captures et des disques — lecture sans coupures
+file-caching=1000
+network-caching=3000
+live-caching=500
+disc-caching=1000

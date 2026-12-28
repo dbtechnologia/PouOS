@@ -1,0 +1,1 @@
+(pou-mac | head -c 300; echo; /usr/local/libexec/pou-wifibox-auto detecter; pkg info | wc -l; for p in wifibox-brcm gnustep-gui winetricks libfshfs; do pkg info -e $p && echo $p-ok; done; pou-couches flacon | head -c 250; echo; python3.12 -c "import PyQt6.QtSvg; print('svg-ok')"; pkg check -d -a 2>&1 | tail -2; sysrc -n sddm_enable) > /tmp/o.txt 2>&1
