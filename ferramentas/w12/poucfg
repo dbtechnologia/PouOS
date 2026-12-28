@@ -1,0 +1,12 @@
+// pouOS — réglages par défaut de Firefox (l'utilisateur peut les changer dans about:config)
+// Barre de titre du système : les boutons fermer/réduire/agrandir sont dessinés par KWin (à gauche, comme sur Mac),
+// toujours visibles, au lieu d'être dessinés par Firefox lui-même (invisibles tant que la souris n'est pas dessus).
+defaultPref("browser.tabs.inTitlebar", 0);
+defaultPref("widget.gtk.non-native-titlebar-buttons", false);
+defaultPref("widget.gtk.ignore-bogus-leave-notify", 1);
+defaultPref("browser.shell.checkDefaultBrowser", false);
+defaultPref("browser.aboutwelcome.enabled", false);
+defaultPref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);
+// Rendu : décodage vidéo matériel quand le pilote le permet (VA-API), défilement fluide
+defaultPref("media.ffmpeg.vaapi.enabled", true);
+defaultPref("general.smoothScroll", true);

@@ -134,12 +134,16 @@ XDRIVER=""          # pilote Xorg à imposer (vide = modesetting automatique)
 if [ "$DRYRUN" = 0 ]; then
   : > "$JOURNAL"
   journal "cartes : ${GPUS:-aucune} ; choix initial : $GPU_DRIVER (mode ${VIDEO_MODE:-normal})"
+  # mémoire vidéo complétée à 2048 Mo : plafonds des pilotes ouverts avant le chargement (pou-memvideo)
+  [ -x /usr/local/libexec/pou-memvideo ] && /usr/local/libexec/pou-memvideo avant "$GPU_VENDOR"
   case "$GPU_DRIVER" in
     i915kms)
       essayer_kms i915kms || { GPU_DRIVER="$(fb_secours)"; } ;;
     amdgpu|radeonkms)
       if essayer_kms amdgpu; then GPU_DRIVER=amdgpu
       elif essayer_kms radeonkms; then GPU_DRIVER=radeonkms
+      elif kenv -q hw.radeon.gartsize >/dev/null 2>&1 && kenv -u hw.radeon.gartsize 2>/dev/null && essayer_kms radeonkms; then
+        GPU_DRIVER=radeonkms; journal "radeonkms : fenêtre GART d'origine (la plus grande a été refusée)"
       else GPU_DRIVER="$(fb_secours)"; fi ;;
     vmwgfx)
       essayer_kms vmwgfx || GPU_DRIVER="$(fb_secours)" ;;
@@ -153,6 +157,7 @@ if [ "$DRYRUN" = 0 ]; then
   case "$GPU_DRIVER" in scfb|vesa) XDRIVER="$GPU_DRIVER" ;; esac
   [ "$VM" = virtualbox ] && kldload vboxguest >/dev/null 2>&1
   journal "pilote retenu : $GPU_DRIVER (Xorg : ${XDRIVER:-modesetting})"
+  [ -x /usr/local/libexec/pou-memvideo ] && /usr/local/libexec/pou-memvideo apres "$GPU_DRIVER"
 fi
 
 # --- Wi-Fi ------------------------------------------------------------------

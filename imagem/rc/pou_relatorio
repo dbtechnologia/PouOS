@@ -1,0 +1,41 @@
+#!/bin/sh
+#
+# PROVIDE: pou_relatorio
+# REQUIRE: LOGIN
+# KEYWORD: nojail
+#
+# pouOS 1.0 (imagem permanente) — relatório de inicialização legível em qualquer computador.
+# 4 minutos depois de cada boot, copia os registros do hardware, da detecção de drivers e da sessão gráfica
+# para a partição EFI (FAT, volume "EFISYS"), pasta pouOS-relatorio/. Ligando o pendrive num Mac, Windows ou
+# Linux, a pasta aparece direto, mesmo que o pouOS não tenha chegado à área de trabalho.
+# Guarda os 5 últimos boots; só registros (nada de senhas nem arquivos pessoais).
+. /etc/rc.subr
+name=pou_relatorio
+rcvar=pou_relatorio_enable
+: ${pou_relatorio_enable:=YES}
+start_cmd=pou_relatorio_start
+stop_cmd=":"
+
+coletar() {
+  sleep 240
+  [ -e /dev/gpt/pouOS_EFI ] || exit 0
+  M=/var/run/pou-esp; mkdir -p $M
+  mount -t msdosfs /dev/gpt/pouOS_EFI $M 2>/dev/null || exit 0
+  ed=$(uname -m); quando=$(date +%Y%m%d-%H%M%S)
+  D=$M/pouOS-relatorio/$quando-$ed; mkdir -p "$D"
+  for f in /var/run/dmesg.boot /var/log/messages /var/log/Xorg.0.log /var/log/Xorg.0.log.old /var/log/sddm.log \
+           /var/log/lightdm/lightdm.log /var/log/lightdm/x-0.log /var/log/pou-detect.log /var/db/pou/profil \
+           /home/pou/.local/share/sddm/xorg-session.log /home/pou/.local/share/sddm/wayland-session.log \
+           /home/pou/.xsession-errors; do
+    [ -f "$f" ] && tail -c 2000000 "$f" > "$D/$(echo "${f#/}" | tr / _).txt" 2>/dev/null
+  done
+  { echo "== uname"; uname -a; echo "== pciconf"; pciconf -lv; echo "== kldstat"; kldstat; echo "== usbconfig"; usbconfig 2>&1
+    echo "== ifconfig"; ifconfig; echo "== rc.conf.d"; head -50 /etc/rc.conf.d/* 2>&1; echo "== xorg.conf.d"; head -50 /etc/X11/xorg.conf.d/* 2>&1
+    echo "== processos"; ps -axo pid,user,etime,command | grep -iE "Xorg|sddm|lightdm|plasma|kwin|xfce|startplasma" | grep -v grep
+    echo "== disco"; gpart show -l; df -h; swapctl -l; } > "$D/sistema.txt" 2>&1
+  n=$(ls -1d $M/pouOS-relatorio/* | wc -l); [ "$n" -gt 5 ] && ls -1d $M/pouOS-relatorio/* | sort | head -$((n - 5)) | while read -r v; do rm -rf "$v"; done
+  sync; umount $M
+}
+pou_relatorio_start() { ( coletar ) >/dev/null 2>&1 & }
+load_rc_config $name
+run_rc_command "$1"

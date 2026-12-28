@@ -219,8 +219,24 @@ def memgpu():
         # carte intégrée avec mémoire vidéo réservée au démarrage (déjà retirée de la RAM vue par le système) : la part
         # dynamique à protéger en plus est plus faible
         reserve = max(5, reserve - 3)
+    # mémoire vidéo complétée à 2048 Mo par le Flacon (pou-memvideo, méthode « VRAM » des hackintosh adaptée)
+    mv = {}
+    try:
+        for l in open("/var/db/pou/memoire-video"):
+            if "=" in l and not l.startswith("#"):
+                k, _, v = l.strip().partition("=")
+                mv[k] = v
+    except OSError:
+        pass
+    def ent(k):
+        try:
+            return int(mv.get(k, "0") or 0)
+        except ValueError:
+            return 0
     return {"type": t, "gpus": liste, "vram_mo": vram, "gtt_mo": gtt, "ram_mo": ram, "reserve_pct": reserve,
-            "partage": partage, "pilote": drv, "reserve_fw_mo": fw}
+            "partage": partage, "pilote": drv, "reserve_fw_mo": fw,
+            "video_cible_mo": ent("VIDEO_CIBLE_MO") or 2048, "video_complement_mo": ent("VIDEO_COMPLEMENT_MO"),
+            "video_complement_actif": ent("VIDEO_COMPLEMENT_MO") > 0}
 
 
 def flacon():

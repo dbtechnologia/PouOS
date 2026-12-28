@@ -1,0 +1,117 @@
+#!/usr/local/bin/python3.12
+"""pouOS — renfort de +20 dB sur les entrées audio (micro, ligne), par utilisateur et par entrée.
+
+  pou-amplificateur etat                 JSON : [{"source", "description", "actif", "base_db", "methode"}]
+  pou-amplificateur activer SOURCE       +20 dB sur cette entrée (mémorisé)
+  pou-amplificateur desactiver SOURCE    retour au niveau de base (mémorisé)
+  pou-amplificateur volume SOURCE PCT    règle le niveau de base (0-150 %) ; le renfort reste appliqué par-dessus
+  pou-amplificateur appliquer            réapplique les choix mémorisés (ouverture de session, entrée branchée)
+
+Le renfort est fait par PulseAudio (gain logiciel exact : +20 dB = amplitude × 10) au-dessus du niveau de base que
+l'utilisateur a choisi. FreeBSD n'expose pas de commutateur « mic boost » matériel commun à toutes les cartes : la
+méthode est donc indiquée « logiciel ». Le niveau d'entrée (VU) et l'alerte de saturation sont affichés par les
+Ajustes do Sistema › Som et par la barre d'enregistrement de l'écran.
+"""
+import json, os, re, subprocess, sys
+
+FICHIER = os.path.expanduser("~/.config/pou/amplification.json")
+GAIN_DB = 20.0
+
+
+def sh(*a, t=10):
+    try:
+        return subprocess.run(a, capture_output=True, text=True, timeout=t).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def lire():
+    try:
+        d = json.load(open(FICHIER))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def ecrire(d):
+    os.makedirs(os.path.dirname(FICHIER), exist_ok=True)
+    tmp = FICHIER + ".tmp"
+    json.dump(d, open(tmp, "w"), indent=1)
+    os.replace(tmp, FICHIER)
+
+
+def entrees():
+    """[(nom, description)] des entrées réelles (pas les moniteurs ni le puits d'enregistrement)."""
+    r = []
+    try:
+        for s in json.loads(sh("pactl", "--format=json", "list", "sources") or "[]"):
+            n = s.get("name", "")
+            if n.endswith(".monitor") or n.startswith("pou_enregistrement"):
+                continue
+            r.append((n, s.get("description") or n))
+    except ValueError:
+        for l in sh("pactl", "list", "short", "sources").splitlines():
+            p = l.split("\t")
+            if len(p) > 1 and not p[1].endswith(".monitor") and not p[1].startswith("pou_enregistrement"):
+                r.append((p[1], p[1]))
+    return r
+
+
+def db_actuel(src):
+    m = re.search(r"(-?inf|-?\d+(?:\.\d+)?) dB", sh("pactl", "get-source-volume", src))
+    if not m or "inf" in m.group(1):
+        return -60.0
+    return float(m.group(1))
+
+
+def poser_db(src, db):
+    sh("pactl", "set-source-volume", src, "%.2fdB" % db)
+
+
+def pct_vers_db(p):
+    """Échelle de volume PulseAudio (cubique) : 100 % = 0 dB."""
+    import math
+    p = max(0.0, float(p)) / 100.0
+    return -60.0 if p <= 0 else 60.0 * math.log10(p)
+
+
+def appliquer_un(src, e):
+    base = e.get("base_db", 0.0)
+    poser_db(src, base + (GAIN_DB if e.get("actif") else 0.0))
+
+
+def main(a):
+    d = lire()
+    cmd = a[0] if a else "etat"
+    if cmd == "etat":
+        out = []
+        for n, desc in entrees():
+            e = d.get(n, {})
+            out.append({"source": n, "description": desc, "actif": bool(e.get("actif")),
+                        "base_db": e.get("base_db", db_actuel(n) - (GAIN_DB if e.get("actif") else 0.0)),
+                        "methode": "logiciel"})
+        print(json.dumps(out, ensure_ascii=False))
+    elif cmd in ("activer", "desactiver") and len(a) > 1:
+        src = a[1]
+        e = d.get(src, {})
+        if "base_db" not in e:   # premier usage : le niveau actuel devient la base
+            e["base_db"] = db_actuel(src) - (GAIN_DB if e.get("actif") else 0.0)
+        e["actif"] = cmd == "activer"
+        d[src] = e; ecrire(d); appliquer_un(src, e)
+    elif cmd == "volume" and len(a) > 2:
+        src = a[1]
+        e = d.get(src, {})
+        e["base_db"] = pct_vers_db(min(150, int(float(a[2]))))
+        d[src] = e; ecrire(d); appliquer_un(src, e)
+    elif cmd == "appliquer":
+        presentes = {n for n, _ in entrees()}
+        for src, e in d.items():
+            if src in presentes and e.get("actif"):
+                appliquer_un(src, e)
+    else:
+        print(__doc__); return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

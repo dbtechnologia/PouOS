@@ -1,0 +1,36 @@
+// pouOS — réglages par défaut de Firefox (l'utilisateur peut les changer dans about:config)
+// Barre de titre du système : les boutons fermer/réduire/agrandir sont dessinés par KWin (à gauche, comme sur Mac),
+// toujours visibles, au lieu d'être dessinés par Firefox lui-même (invisibles tant que la souris n'est pas dessus).
+defaultPref("browser.tabs.inTitlebar", 0);
+defaultPref("widget.gtk.non-native-titlebar-buttons", false);
+defaultPref("widget.gtk.ignore-bogus-leave-notify", 1);
+defaultPref("browser.shell.checkDefaultBrowser", false);
+defaultPref("browser.aboutwelcome.enabled", false);
+defaultPref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);
+// Rendu : décodage vidéo matériel quand le pilote le permet (VA-API), défilement fluide
+defaultPref("media.ffmpeg.vaapi.enabled", true);
+defaultPref("general.smoothScroll", true);
+// Intégration native avec Plasma (KDE) : sélecteur de fichiers et ouverture des fichiers par KDE (xdg-desktop-portal-kde).
+// L'extension « Plasma Integration » est installée d'office et hors ligne par /usr/local/lib/firefox/distribution/policies.json
+// (contrôles multimédia dans Plasma et sur l'écran verrouillé, téléchargements dans les notifications, onglets dans la recherche).
+defaultPref("widget.use-xdg-desktop-portal.file-picker", 1);
+defaultPref("widget.use-xdg-desktop-portal.mime-handler", 1);
+defaultPref("media.hardwaremediakeys.enabled", true);
+// Tampons du navigateur selon la mémoire de la machine (pouOS) : on pré-charge davantage la vidéo et les pages quand la
+// RAM le permet, moins sur les petites machines (jamais au point de faire travailler le disque d'échange).
+try {
+  var pouMem = 0;
+  try { pouMem = Services.sysinfo.getProperty("memsize"); } catch (e1) {
+    pouMem = Components.classes["@mozilla.org/system-info;1"].getService(Components.interfaces.nsIPropertyBag2).getProperty("memsize");
+  }
+  var pouMo = pouMem / 1048576;
+  var pouK = pouMo >= 7500 ? 1 : (pouMo >= 3500 ? 0.5 : 0.25);
+  defaultPref("media.memory_cache_max_size", Math.round(524288 * pouK));
+  defaultPref("media.memory_caches_combined_limit_kb", Math.round(1048576 * pouK));
+  defaultPref("media.cache_readahead_limit", Math.round(3600 * pouK));
+  defaultPref("media.cache_resume_threshold", 30);
+  defaultPref("browser.cache.memory.capacity", Math.round(262144 * pouK));
+  defaultPref("network.http.max-persistent-connections-per-server", 8);
+  defaultPref("network.dns.disablePrefetch", false);
+  defaultPref("network.prefetch-next", true);
+} catch (e) {}

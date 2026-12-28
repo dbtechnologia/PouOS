@@ -1,0 +1,123 @@
+#!/usr/local/bin/python3.12
+"""pouOS — chaque application dans UNE seule catégorie (lanceur, menu et panneau d'applications).
+
+Beaucoup de fichiers .desktop déclarent plusieurs catégories principales (ex. « AudioVideo;Video;Utility »), et l'application
+apparaît alors dans plusieurs rubriques. Ce programme garde, pour chaque application, la catégorie principale la plus
+cohérente (ordre ci-dessous) et écrit une copie corrigée dans ~/.local/share/applications (prioritaire sur le système,
+sans toucher aux fichiers des paquets). Les copies sont marquées X-Pou-Categorie-Unique et refaites à chaque ouverture
+de session et après chaque installation par la Loja : une application mise à jour ou nouvelle est toujours rangée.
+
+  pou-categories            met à jour les copies (rapide, ne réécrit que ce qui a changé)
+  pou-categories --liste    affiche « application -> catégorie » sans rien écrire
+"""
+import os, re, sys
+
+SOURCES = ["/usr/local/share/applications", "/usr/share/applications"]
+CIBLE = os.path.expanduser("~/.local/share/applications")
+MARQUE = "X-Pou-Categorie-Unique=true"
+# ordre de priorité : la première catégorie principale présente gagne
+ORDRE = ["Game", "Development", "Office", "Education", "Science", "Settings", "AudioVideo", "Graphics", "Network",
+         "System", "Utility"]
+# choix explicites pour les applications de pouOS
+FIXE = {"pou-disques.desktop": "System"}
+PRINCIPALES = set(ORDRE) | {"Audio", "Video"}
+# catégories additionnelles que certains menus utilisent comme rubriques à part entière
+RUBRIQUES = {"Science": {"Astronomy", "Biology", "Chemistry", "Geology", "MedicalSoftware", "Physics", "Math",
+                         "ArtificialIntelligence", "ComputerScience", "DataVisualization", "Electricity", "Geography",
+                         "Geoscience", "NumericalAnalysis", "ParallelComputing", "Robotics", "Spirituality", "Sports"},
+             "Settings": {"X-KDE-settings-hardware", "X-KDE-settings-accessibility", "X-KDE-settings-components",
+                          "X-KDE-settings-desktop", "X-KDE-settings-looknfeel", "X-KDE-settings-network",
+                          "X-KDE-settings-webbrowsing", "X-KDE-settings-peripherals", "X-KDE-settings-power",
+                          "X-KDE-settings-security", "X-KDE-settings-sound", "X-KDE-settings-system",
+                          "X-XFCE-SettingsDialog", "X-XFCE-HardwareSettings", "X-XFCE-PersonalSettings",
+                          "X-XFCE-SystemSettings", "DesktopSettings", "HardwareSettings"},
+             "System": {"Core", "Emulator", "FileManager", "TerminalEmulator", "Monitor", "PackageManager"}}
+
+
+def section(txt):
+    """Partie [Desktop Entry] du fichier (les actions restent telles quelles)."""
+    m = re.search(r"^\[Desktop Entry\]\s*$(.*?)(?=^\[|\Z)", txt, re.S | re.M)
+    return m.group(1) if m else ""
+
+
+def cle(sec, k):
+    m = re.search(r"^%s\s*=\s*(.*)$" % re.escape(k), sec, re.M)
+    return m.group(1).strip() if m else ""
+
+
+def choisir(cats, nom=""):
+    principales = {("AudioVideo" if c in ("Audio", "Video") else c) for c in cats if c in PRINCIPALES}
+    if len(principales) <= 1:
+        return None
+    gagne = FIXE.get(nom) or next(c for c in ORDRE if c in principales)
+    garde = []
+    for c in cats:
+        if c in PRINCIPALES:
+            if c == gagne or (gagne == "AudioVideo" and c in ("Audio", "Video")):
+                garde.append(c)
+            continue
+        if any(c in r for g, r in RUBRIQUES.items() if g != gagne):
+            continue
+        garde.append(c)
+    return gagne, garde
+
+
+def main():
+    liste = "--liste" in sys.argv
+    vus, faits = set(), set()
+    for d in SOURCES:
+        try:
+            noms = sorted(os.listdir(d))
+        except OSError:
+            continue
+        for n in noms:
+            if not n.endswith(".desktop") or n in vus:
+                continue
+            vus.add(n)
+            try:
+                txt = open(os.path.join(d, n), encoding="utf-8", errors="replace").read()
+            except OSError:
+                continue
+            sec = section(txt)
+            if cle(sec, "NoDisplay").lower() == "true" or cle(sec, "Hidden").lower() == "true" or cle(sec, "Type") != "Application":
+                continue
+            cats = [c for c in cle(sec, "Categories").split(";") if c]
+            r = choisir(cats, n)
+            if not r:
+                continue
+            gagne, garde = r
+            if liste:
+                print("%s -> %s   (%s)" % (n, gagne, ";".join(cats))); continue
+            neuf = re.sub(r"^Categories\s*=.*$", "Categories=" + ";".join(garde) + ";", txt, count=1, flags=re.M)
+            neuf = neuf.replace("[Desktop Entry]\n", "[Desktop Entry]\n" + MARQUE + "\n", 1)
+            dst = os.path.join(CIBLE, n)
+            faits.add(n)
+            try:
+                if open(dst, encoding="utf-8", errors="replace").read() == neuf:
+                    continue
+            except OSError:
+                pass
+            if os.path.exists(dst) and MARQUE not in open(dst, encoding="utf-8", errors="replace").read():
+                continue   # copie faite par l'utilisateur : on n'y touche pas
+            os.makedirs(CIBLE, exist_ok=True)
+            tmp = dst + ".pou"
+            open(tmp, "w", encoding="utf-8").write(neuf); os.replace(tmp, dst)
+    if liste:
+        return 0
+    # copies devenues inutiles (application retirée ou corrigée par le paquet)
+    try:
+        for n in os.listdir(CIBLE):
+            p = os.path.join(CIBLE, n)
+            if n.endswith(".desktop") and n not in faits:
+                try:
+                    if MARQUE in open(p, encoding="utf-8", errors="replace").read():
+                        os.unlink(p)
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

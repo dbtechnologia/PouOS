@@ -1,0 +1,96 @@
+#!/bin/sh
+#
+# PROVIDE: pou_installe
+# BEFORE: pou_reroot
+# KEYWORD: nojail
+#
+# Support d'installation pouOS — entrée « Démarrer pouOS installé » (pou.mode=installe).
+# Le chargeur du support ne voit pas toujours le disque où pouOS est installé (lecteur de cartes SD interne, contrôleur
+# sans pilote BIOS/UEFI…). Le noyau, lui, le voit. Le support démarre donc son propre noyau (identique à celui du système
+# installé), cherche ici le pouOS installé de la même architecture (marque /etc/pou-installe, écrite par pou-install) sur
+# tous les disques, ZFS et UFS, puis bascule dessus avec « reboot -r » (seul l'espace utilisateur redémarre, le noyau et
+# ses modules restent). Introuvable : le Live continue normalement.
+. /etc/rc.subr
+
+name="pou_installe"
+start_cmd="pou_installe_start"
+stop_cmd=":"
+
+M=/var/run/pou-installe-essai
+
+pou_installe_ok() {
+	[ -f "$1/etc/pou-installe" ] && [ -x "$1/sbin/init" ] && [ ! -f "$1/etc/diskless" ] || return 1
+	grep -qw "$(uname -m)" "$1/etc/pou-installe" && return 0
+	touch /var/run/pou-installe-autre     # pouOS de l'autre édition (32/64 bits) trouvé
+	return 1
+}
+
+pou_installe_chercher() {
+	mkdir -p "$M"
+	# ZFS (installation « effacer » / « à côté » par défaut) : import en lecture seule, sans rien écrire sur le disque
+	kldstat -q -m zfs || kldload -n zfs >/dev/null 2>&1
+	# Seules les partitions freebsd-zfs sont lues (jamais le support Live ni les autres disques entiers : plus rapide, et un
+	# support lent ou abîmé ne bloque pas la recherche)
+	D=""
+	for p in $(gpart show -p 2>/dev/null | awk '$4 == "freebsd-zfs" { print $3 }'); do D="$D -d /dev/$p"; done
+	if [ -n "$D" ] && kldstat -q -m zfs; then
+		for id in $(zpool import $D 2>/dev/null | awk '$1 == "pool:" { p = ($2 == "pouOS") } p && $1 == "id:" { print $2; p = 0 }'); do
+			zpool import $D -N -f -o readonly=on -R "$M" "$id" >/dev/null 2>&1 || continue
+			r=""
+			if zfs mount pouOS/ROOT/default >/dev/null 2>&1; then
+				pou_installe_ok "$M" && r="zfs:pouOS/ROOT/default"
+				zfs unmount pouOS/ROOT/default >/dev/null 2>&1
+			fi
+			zpool export pouOS >/dev/null 2>&1
+			[ -n "$r" ] && { echo "$r"; return 0; }
+		done
+	fi
+	# UFS (partitions GPT et tranches MBR)
+	for p in $(gpart show -p 2>/dev/null | awk '$4 == "freebsd-ufs" { print $3 }'); do
+		mount -t ufs -o ro "/dev/$p" "$M" >/dev/null 2>&1 || continue
+		if pou_installe_ok "$M"; then umount "$M"; echo "ufs:/dev/$p"; return 0; fi
+		umount "$M" >/dev/null 2>&1
+	done
+	return 1
+}
+
+pou_installe_start()
+{
+	[ -f /etc/diskless ] || return 0
+	[ "$(kenv -q pou.mode)" = installe ] || return 0
+	# Lecteurs de cartes et USB : pilotes chargés s'ils ne sont pas dans le noyau, puis quelques essais (support lent)
+	# Placé tout au début du démarrage (avant pou_reroot), sans dépendance : surtout pas « REQUIRE: FILESYSTEMS »
+	# (cela créait des dépendances circulaires dans l'ordre de démarrage, qui pouvaient bloquer le Live à mi-chemin).
+	# Édition 32 bits lancée par le chargeur 64 bits : chemin des modules (normalement réglé plus tard par pou_kld32)
+	case ";$(sysctl -n kern.module_path);" in
+	*";/boot/kernel;"*) ;;
+	*) sysctl kern.module_path="/boot/kernel;$(sysctl -n kern.module_path)" > /dev/null ;;
+	esac
+	for m in mmc mmcsd sdhci rtsx umass; do kldload -n "$m" >/dev/null 2>&1; done
+	echo "pouOS : recherche du systeme installe..."
+	r=""
+	for essai in 1 2 3 4 5 6; do
+		r="$(pou_installe_chercher)" && break
+		sleep 3
+	done
+	rmdir "$M" 2>/dev/null
+	if [ -n "$r" ]; then
+		echo "pouOS : systeme installe trouve ($r), demarrage."
+		kenv pou.mode=normal >/dev/null
+		kenv vfs.root.mountfrom="$r" >/dev/null
+		kenv -u vfs.root.mountfrom.options >/dev/null 2>&1
+		exec /sbin/reboot -r
+	fi
+	if [ -f /var/run/pou-installe-autre ]; then
+		echo "pouOS : le systeme installe est de l'autre edition (32/64 bits) : au menu, choisissez « pouOS instalado » puis l'edition."
+		sleep 8
+	else
+		echo "pouOS : aucun systeme installe trouve, demarrage du Live."
+	fi
+	kenv pou.mode=live >/dev/null
+	touch /var/run/pou-installe-absent
+	return 0
+}
+
+load_rc_config $name
+run_rc_command "$1"

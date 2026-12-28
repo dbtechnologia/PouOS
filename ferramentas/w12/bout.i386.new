@@ -1,0 +1,633 @@
+#!/usr/local/bin/python3.12
+"""pou-boutique — Boutique d'applications ET mises à jour, réunies (comme l'App Store + Mise à jour de logiciels).
+
+  pou-boutique [terme]     fenêtre : Explorer (catalogue indexé HORS LIGNE, filtres), Installées, Mises à jour
+  pou-boutique --maj       ouvre directement l'onglet Mises à jour
+  pou-boutique --arriere   service discret : au démarrage de la session (dès qu'Internet répond), puis toutes les 24 h
+
+Toutes les sources de mises à jour sont réunies : système FreeBSD, applications et pilotes (pkg), couche Linux (Debian).
+Hors ligne : le catalogue reste consultable ; installer/mettre à jour demande Internet et le dit clairement.
+Préférences : ~/Library/Preferences/org.pouos.mise-a-jour.plist
+"""
+import gzip, os, plistlib, re, socket, subprocess, sys, time
+from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
+from PyQt6.QtGui import QFont, QIcon, QPixmap, QPainter, QColor, QLinearGradient, QDesktopServices
+from PyQt6.QtCore import QUrl
+from PyQt6.QtWidgets import (QApplication, QCheckBox, QComboBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+                             QListWidgetItem, QProgressBar, QDialog, QScrollArea, QPushButton, QSystemTrayIcon, QTabWidget, QVBoxLayout,
+                             QWidget)
+
+AIDE = ["doas", "-n", "/usr/local/libexec/pou-maj-aide"]
+CATALOGUE = os.environ.get("POU_CATALOGUE", "/usr/local/share/pou/catalogue.tsv.gz")
+PREFS = os.path.expanduser("~/Library/Preferences/org.pouos.mise-a-jour.plist")
+LIVE = os.path.exists("/etc/diskless")
+# Live sans couches (FreeBSD 14, édition Légère) : /usr/local en lecture seule, on n'y installe rien
+LIVE_RO = LIVE and subprocess.run("mount | grep -q ' on /usr/local (unionfs'", shell=True).returncode != 0
+ORDRE = ["fr", "ptbr", "pt", "es", "it", "de", "pl", "ja", "en"]
+
+
+def langue():
+    try:
+        v = open(os.path.expanduser("~/.config/pou/langue")).read().strip()
+        if v in ORDRE:
+            return v
+    except OSError:
+        pass
+    try:
+        v = subprocess.run(["kenv", "-q", "pou.lang"], capture_output=True, text=True, timeout=3).stdout.strip()
+        if v in ORDRE:
+            return v
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    l = os.environ.get("LANG", "fr")
+    return "ptbr" if l.startswith("pt_BR") else ("pt" if l.startswith("pt") else l[:2] if l[:2] in ORDRE else "en")
+
+
+LNG = langue()
+# clé: fr, ptbr, pt, es, it, de, pl, ja, en
+T = {
+ "titre": ("Boutique et mises à jour", "Loja e atualizações", "Loja e atualizações", "Tienda y actualizaciones", "Negozio e aggiornamenti", "Store und Updates", "Sklep i aktualizacje", "ストアとアップデート", "Store & Updates"),
+ "t_explorer": ("Explorer", "Explorar", "Explorar", "Explorar", "Esplora", "Entdecken", "Przeglądaj", "探す", "Explore"),
+ "t_installees": ("Installées", "Instalados", "Instaladas", "Instaladas", "Installate", "Installiert", "Zainstalowane", "インストール済み", "Installed"),
+ "t_maj": ("Mises à jour", "Atualizações", "Atualizações", "Actualizaciones", "Aggiornamenti", "Updates", "Aktualizacje", "アップデート", "Updates"),
+ "rechercher": ("Rechercher une application…", "Pesquisar um aplicativo…", "Pesquisar uma aplicação…", "Buscar una aplicación…", "Cerca un'applicazione…", "App suchen …", "Szukaj aplikacji…", "アプリを検索…", "Search for an app…"),
+ "toutes": ("Toutes les catégories", "Todas as categorias", "Todas as categorias", "Todas las categorías", "Tutte le categorie", "Alle Kategorien", "Wszystkie kategorie", "すべてのカテゴリ", "All categories"),
+ "installer": ("Installer", "Instalar", "Instalar", "Instalar", "Installa", "Installieren", "Zainstaluj", "インストール", "Install"),
+ "retirer": ("Supprimer", "Remover", "Remover", "Eliminar", "Rimuovi", "Entfernen", "Usuń", "削除", "Remove"),
+ "installe": ("Installé", "Instalado", "Instalado", "Instalado", "Installato", "Installiert", "Zainstalowano", "インストール済み", "Installed"),
+ "seulement": ("Installées seulement", "Somente instalados", "Só instaladas", "Solo instaladas", "Solo installate", "Nur installierte", "Tylko zainstalowane", "インストール済みのみ", "Installed only"),
+ "plus": ("Afficher plus", "Mostrar mais", "Mostrar mais", "Mostrar más", "Mostra altri", "Mehr anzeigen", "Pokaż więcej", "さらに表示", "Show more"),
+ "resultats": ("%d résultat(s) dans le catalogue hors ligne", "%d resultado(s) no catálogo offline", "%d resultado(s) no catálogo offline", "%d resultado(s) en el catálogo sin conexión", "%d risultato/i nel catalogo offline", "%d Treffer im Offline-Katalog", "%d wyników w katalogu offline", "オフラインカタログに %d 件", "%d result(s) in the offline catalogue"),
+ "hors_ligne": ("Hors ligne : le catalogue reste consultable, mais installer ou mettre à jour demande Internet.", "Offline: o catálogo continua consultável, mas instalar ou atualizar exige Internet.", "Offline: o catálogo continua consultável, mas instalar ou atualizar requer Internet.", "Sin conexión: el catálogo sigue disponible, pero instalar o actualizar requiere Internet.", "Offline: il catalogo resta consultabile, ma installare o aggiornare richiede Internet.", "Offline: der Katalog bleibt nutzbar, Installieren und Updates brauchen Internet.", "Offline: katalog jest dostępny, ale instalacja i aktualizacja wymagają internetu.", "オフライン:カタログは閲覧できますが、インストールと更新にはインターネットが必要です。", "Offline: the catalogue stays browsable, but installing or updating needs Internet."),
+ "live": ("Mode Live : les installations et mises à jour sont perdues au redémarrage (créez le stockage persistant ou installez pouOS).", "Modo Live: instalações e atualizações se perdem ao reiniciar (crie o armazenamento persistente ou instale o pouOS).", "Modo Live: instalações e atualizações perdem-se ao reiniciar (crie o armazenamento persistente ou instale o pouOS).", "Modo Live: las instalaciones y actualizaciones se pierden al reiniciar (cree el almacenamiento persistente o instale pouOS).", "Modalità Live: installazioni e aggiornamenti si perdono al riavvio (crea l'archivio persistente o installa pouOS).", "Live-Modus: Installationen und Updates gehen beim Neustart verloren (persistenten Speicher anlegen oder pouOS installieren).", "Tryb Live: instalacje i aktualizacje znikają po restarcie (utwórz trwałą pamięć lub zainstaluj pouOS).", "ライブモード:インストールと更新は再起動で失われます(永続ストレージを作成するか pouOS をインストールしてください)。", "Live mode: installs and updates are lost on restart (create persistent storage or install pouOS)."),
+ "live_ro": ("Mode Live (édition Légère) : le système est en lecture seule, les applications ne peuvent pas être ajoutées. Installez pouOS sur le disque pour en ajouter.", "Modo Live (edição Leve): o sistema é somente leitura, não é possível adicionar aplicativos. Instale o pouOS no disco para adicioná-los.", "Modo Live (edição Leve): o sistema é só de leitura, não é possível adicionar aplicações. Instale o pouOS no disco para as adicionar.", "Modo Live (edición Ligera): el sistema es de solo lectura y no se pueden añadir aplicaciones. Instale pouOS en el disco para añadirlas.", "Modalità Live (edizione Leggera): il sistema è in sola lettura, non è possibile aggiungere applicazioni. Installa pouOS sul disco per aggiungerle.", "Live-Modus (Leicht-Edition): Das System ist schreibgeschützt, Anwendungen können nicht hinzugefügt werden. Installieren Sie pouOS auf der Festplatte, um welche hinzuzufügen.", "Tryb Live (wydanie Lekkie): system jest tylko do odczytu, nie można dodawać aplikacji. Zainstaluj pouOS na dysku, aby je dodać.", "ライブモード(軽量版):システムは読み取り専用のため、アプリを追加できません。追加するには pouOS をディスクにインストールしてください。", "Live mode (Light edition): the system is read-only, so applications cannot be added. Install pouOS to disk to add some."),
+ "en_cours": ("Installation en cours… ne débranchez pas l'ordinateur.", "Instalando… não desligue o computador.", "A instalar… não desligue o computador.", "Instalando… no apague el equipo.", "Installazione in corso… non spegnere il computer.", "Installation läuft … Computer nicht ausschalten.", "Trwa instalacja… nie wyłączaj komputera.", "インストール中…コンピュータの電源を切らないでください。", "Installing… do not turn off the computer."),
+ "fait": ("Terminé.", "Concluído.", "Concluído.", "Terminado.", "Completato.", "Fertig.", "Gotowe.", "完了しました。", "Done."),
+ "verif": ("Recherche de mises à jour…", "Procurando atualizações…", "A procurar atualizações…", "Buscando actualizaciones…", "Ricerca aggiornamenti…", "Suche nach Updates …", "Szukanie aktualizacji…", "アップデートを確認中…", "Checking for updates…"),
+ "ajour": ("pouOS, vos applications et la couche Linux sont à jour.", "O pouOS, seus aplicativos e a camada Linux estão atualizados.", "O pouOS, as aplicações e a camada Linux estão atualizados.", "pouOS, sus aplicaciones y la capa Linux están al día.", "pouOS, le applicazioni e il livello Linux sono aggiornati.", "pouOS, Ihre Apps und die Linux-Schicht sind aktuell.", "pouOS, aplikacje i warstwa Linux są aktualne.", "pouOS、アプリ、Linux層は最新です。", "pouOS, your apps and the Linux layer are up to date."),
+ "dispo": ("%d mise(s) à jour disponible(s)", "%d atualização(ões) disponível(is)", "%d atualização(ões) disponível(is)", "%d actualización(es) disponible(s)", "%d aggiornamento/i disponibile/i", "%d Update(s) verfügbar", "Dostępne aktualizacje: %d", "%d 件のアップデートがあります", "%d update(s) available"),
+ "tout": ("Tout mettre à jour", "Atualizar tudo", "Atualizar tudo", "Actualizar todo", "Aggiorna tutto", "Alle aktualisieren", "Zaktualizuj wszystko", "すべてアップデート", "Update All"),
+ "verifier": ("Vérifier maintenant", "Verificar agora", "Verificar agora", "Buscar ahora", "Controlla ora", "Jetzt prüfen", "Sprawdź teraz", "今すぐ確認", "Check Now"),
+ "redem": ("Redémarrez pour terminer la mise à jour du système.", "Reinicie para concluir a atualização do sistema.", "Reinicie para concluir a atualização do sistema.", "Reinicie para terminar la actualización del sistema.", "Riavvia per completare l'aggiornamento del sistema.", "Starten Sie neu, um das System-Update abzuschließen.", "Uruchom ponownie, aby dokończyć aktualizację systemu.", "システムのアップデートを完了するには再起動してください。", "Restart to finish the system update."),
+ "src_sys": ("Système FreeBSD (correctifs de sécurité)", "Sistema FreeBSD (correções de segurança)", "Sistema FreeBSD (correções de segurança)", "Sistema FreeBSD (parches de seguridad)", "Sistema FreeBSD (patch di sicurezza)", "FreeBSD-System (Sicherheitskorrekturen)", "System FreeBSD (poprawki bezpieczeństwa)", "FreeBSD システム(セキュリティ修正)", "FreeBSD system (security fixes)"),
+ "src_apps": ("Applications, pilotes et outils", "Aplicativos, drivers e ferramentas", "Aplicações, drivers e ferramentas", "Aplicaciones, controladores y herramientas", "Applicazioni, driver e strumenti", "Apps, Treiber und Werkzeuge", "Aplikacje, sterowniki i narzędzia", "アプリ、ドライバ、ツール", "Apps, drivers and tools"),
+ "src_linux": ("Couche Linux (Debian)", "Camada Linux (Debian)", "Camada Linux (Debian)", "Capa Linux (Debian)", "Livello Linux (Debian)", "Linux-Schicht (Debian)", "Warstwa Linux (Debian)", "Linux 層(Debian)", "Linux layer (Debian)"),
+ "src_pou": ("Composants pouOS (Réglages, Canivete, Eau…) : livrés avec les nouvelles versions de pouOS ; aucun serveur de mise à jour n'est encore en ligne.", "Componentes do pouOS (Ajustes, Canivete, Eau…): vêm com as novas versões do pouOS; ainda não há servidor de atualização online.", "Componentes do pouOS (Definições, Canivete, Eau…): vêm com as novas versões do pouOS; ainda não há servidor de atualização online.", "Componentes de pouOS (Ajustes, Canivete, Eau…): llegan con las nuevas versiones de pouOS; aún no hay servidor de actualización en línea.", "Componenti pouOS (Impostazioni, Canivete, Eau…): arrivano con le nuove versioni di pouOS; non c'è ancora un server di aggiornamento online.", "pouOS-Komponenten (Einstellungen, Canivete, Eau …): kommen mit neuen pouOS-Versionen; es gibt noch keinen Update-Server.", "Komponenty pouOS (Ustawienia, Canivete, Eau…): dostarczane z nowymi wersjami pouOS; nie ma jeszcze serwera aktualizacji.", "pouOS のコンポーネント(設定、Canivete、Eau など)は新しい pouOS で提供されます。更新サーバーはまだありません。", "pouOS components (Settings, Canivete, Eau…): shipped with new pouOS versions; no update server is online yet."),
+ "a_verif": ("Vérifier automatiquement (au démarrage dès qu'Internet répond, puis toutes les 24 h)", "Verificar automaticamente (ao iniciar, assim que houver Internet, e a cada 24 h)", "Verificar automaticamente (ao arrancar, assim que houver Internet, e a cada 24 h)", "Buscar automáticamente (al arrancar, en cuanto haya Internet, y cada 24 h)", "Controlla automaticamente (all'avvio, appena c'è Internet, poi ogni 24 h)", "Automatisch prüfen (beim Start, sobald Internet da ist, dann alle 24 h)", "Sprawdzaj automatycznie (przy starcie, gdy tylko jest internet, potem co 24 h)", "自動で確認(起動後インターネットにつながり次第、その後24時間ごと)", "Check automatically (at startup once Internet is up, then every 24 h)"),
+ "a_apps": ("Installer automatiquement les mises à jour des applications", "Instalar automaticamente as atualizações de aplicativos", "Instalar automaticamente as atualizações de aplicações", "Instalar automáticamente las actualizaciones de aplicaciones", "Installa automaticamente gli aggiornamenti delle applicazioni", "App-Updates automatisch installieren", "Instaluj automatycznie aktualizacje aplikacji", "アプリのアップデートを自動インストール", "Install app updates automatically"),
+ "a_sys": ("Installer automatiquement les correctifs de sécurité du système", "Instalar automaticamente as correções de segurança do sistema", "Instalar automaticamente as correções de segurança do sistema", "Instalar automáticamente los parches de seguridad del sistema", "Installa automaticamente le patch di sicurezza del sistema", "Sicherheitskorrekturen des Systems automatisch installieren", "Instaluj automatycznie poprawki bezpieczeństwa systemu", "システムのセキュリティ修正を自動インストール", "Install system security fixes automatically"),
+ "a_linux": ("Mettre à jour automatiquement la couche Linux", "Atualizar automaticamente a camada Linux", "Atualizar automaticamente a camada Linux", "Actualizar automáticamente la capa Linux", "Aggiorna automaticamente il livello Linux", "Linux-Schicht automatisch aktualisieren", "Aktualizuj automatycznie warstwę Linux", "Linux 層を自動でアップデート", "Update the Linux layer automatically"),
+ "derniere": ("Dernière vérification : %s", "Última verificação: %s", "Última verificação: %s", "Última comprobación: %s", "Ultimo controllo: %s", "Letzte Prüfung: %s", "Ostatnie sprawdzenie: %s", "最終確認:%s", "Last check: %s"),
+ "jamais": ("jamais", "nunca", "nunca", "nunca", "mai", "nie", "nigdy", "なし", "never"),
+ "notif": ("Des mises à jour sont disponibles", "Há atualizações disponíveis", "Há atualizações disponíveis", "Hay actualizaciones disponibles", "Sono disponibili aggiornamenti", "Updates sind verfügbar", "Dostępne są aktualizacje", "アップデートがあります", "Updates are available"),
+ "notif_fait": ("Mises à jour installées automatiquement", "Atualizações instaladas automaticamente", "Atualizações instaladas automaticamente", "Actualizaciones instaladas automáticamente", "Aggiornamenti installati automaticamente", "Updates automatisch installiert", "Aktualizacje zainstalowano automatycznie", "アップデートを自動インストールしました", "Updates installed automatically"),
+ "fermer": ("Fermer", "Fechar", "Fechar", "Cerrar", "Chiudi", "Schließen", "Zamknij", "閉じる", "Close"),
+}
+T.update({
+ "toute_compat": ("Toute compatibilité", "Toda compatibilidade", "Toda compatibilidade", "Toda la compatibilidad", "Tutta la compatibilità", "Alle Kompatibilität", "Cała zgodność", "すべての互換性", "All compatibility"),
+ "d_licence": ("Licence", "Licença", "Licença", "Licencia", "Licenza", "Lizenz", "Licencja", "ライセンス", "License"),
+ "d_taille": ("Taille installée", "Tamanho instalado", "Tamanho instalado", "Tamaño instalado", "Dimensione installata", "Installierte Größe", "Rozmiar po instalacji", "インストール後のサイズ", "Installed size"),
+ "d_site": ("Site web du projet", "Site do projeto", "Site do projeto", "Sitio web del proyecto", "Sito web del progetto", "Projekt-Website", "Strona projektu", "プロジェクトのサイト", "Project website"),
+ "d_desc": ("Description détaillée", "Descrição detalhada", "Descrição detalhada", "Descripción detallada", "Descrizione dettagliata", "Ausführliche Beschreibung", "Szczegółowy opis", "詳しい説明", "Detailed description"),
+ "d_note": ("La description vient du catalogue FreeBSD (en anglais) ; les aperçus d'écran n'existent pas dans ce catalogue.", "A descrição vem do catálogo FreeBSD (em inglês); o catálogo não tem capturas de tela.", "A descrição vem do catálogo FreeBSD (em inglês); o catálogo não tem capturas de ecrã.", "La descripción viene del catálogo de FreeBSD (en inglés); este catálogo no incluye capturas de pantalla.", "La descrizione proviene dal catalogo FreeBSD (in inglese); il catalogo non include schermate.", "Die Beschreibung stammt aus dem FreeBSD-Katalog (englisch); Screenshots gibt es in diesem Katalog nicht.", "Opis pochodzi z katalogu FreeBSD (po angielsku); katalog nie zawiera zrzutów ekranu.", "説明は FreeBSD カタログ(英語)のものです。このカタログにスクリーンショットはありません。", "The description comes from the FreeBSD catalogue (in English); this catalogue has no screenshots."),
+ "d_installe": ("Installée", "Instalado", "Instalado", "Instalado", "Installata", "Installiert", "Zainstalowano", "インストール済み", "Installed"),
+ "d_fermer": ("Fermer", "Fechar", "Fechar", "Cerrar", "Chiudi", "Schließen", "Zamknij", "閉じる", "Close"),
+})
+
+CATS = {  # clé interne: (catégories pkg, noms fr, ptbr, pt, es, it, de, pl, ja, en)
+ "multimedia": ({"audio", "multimedia", "video"}, ("Audio et vidéo", "Áudio e vídeo", "Áudio e vídeo", "Audio y vídeo", "Audio e video", "Audio und Video", "Audio i wideo", "オーディオとビデオ", "Audio & Video")),
+ "graphisme": ({"graphics", "print"}, ("Graphisme et photo", "Gráficos e fotos", "Gráficos e fotos", "Gráficos y fotos", "Grafica e foto", "Grafik und Foto", "Grafika i zdjęcia", "グラフィックスと写真", "Graphics & Photo")),
+ "internet": ({"www", "mail", "net-im", "net-p2p", "news", "net"}, ("Internet et messagerie", "Internet e mensagens", "Internet e mensagens", "Internet y mensajería", "Internet e messaggistica", "Internet und Nachrichten", "Internet i komunikatory", "インターネットとメッセージ", "Internet & Messaging")),
+ "bureautique": ({"editors", "deskutils", "finance", "textproc", "misc", "japanese"}, ("Bureautique et productivité", "Escritório e produtividade", "Escritório e produtividade", "Ofimática y productividad", "Ufficio e produttività", "Büro und Produktivität", "Biuro i produktywność", "オフィスと生産性", "Office & Productivity")),
+ "jeux": ({"games"}, ("Jeux", "Jogos", "Jogos", "Juegos", "Giochi", "Spiele", "Gry", "ゲーム", "Games")),
+ "science": ({"science", "math", "biology", "astro", "cad"}, ("Sciences et ingénierie", "Ciência e engenharia", "Ciência e engenharia", "Ciencia e ingeniería", "Scienza e ingegneria", "Wissenschaft und Technik", "Nauka i inżynieria", "科学とエンジニアリング", "Science & Engineering")),
+ "dev": ({"devel", "lang", "databases"}, ("Développement", "Desenvolvimento", "Desenvolvimento", "Desarrollo", "Sviluppo", "Entwicklung", "Programowanie", "開発", "Development")),
+ "systeme": ({"sysutils", "security", "archivers", "x11-fm", "converters", "benchmarks", "emulators", "x11"}, ("Système et utilitaires", "Sistema e utilitários", "Sistema e utilitários", "Sistema y utilidades", "Sistema e utilità", "System und Dienstprogramme", "System i narzędzia", "システムとユーティリティ", "System & Utilities")),
+}
+
+
+VEDETTES = ["firefox", "thunderbird", "libreoffice", "vlc", "obs-studio", "gimp", "inkscape", "krita", "blender", "audacity",
+            "kdenlive", "handbrake", "vscode", "telegram-desktop", "discord", "steam-utils", "signal-desktop", "keepassxc",
+            "calibre", "shotcut", "darktable", "digikam", "okular", "gwenview", "elisa", "qbittorrent", "filezilla", "wireshark"]
+
+
+def t(c):
+    return T[c][ORDRE.index(LNG)]
+
+
+def nom_cat(k):
+    return CATS[k][1][ORDRE.index(LNG)]
+
+
+def cat_de(cats):
+    for k, (ens, _) in CATS.items():
+        if ens & set(cats):
+            return k
+    return None
+
+
+def prefs():
+    try:
+        with open(PREFS, "rb") as f:
+            p = plistlib.load(f)
+    except (OSError, plistlib.InvalidFileException):
+        p = {}
+    p.setdefault("AutoCheck", True); p.setdefault("AutomaticallyInstallAppUpdates", True)
+    p.setdefault("AutoSystem", True); p.setdefault("AutoLinux", True); p.setdefault("LastCheck", 0)
+    return p
+
+
+def sauver(p):
+    os.makedirs(os.path.dirname(PREFS), exist_ok=True)
+    with open(PREFS, "wb") as f:
+        plistlib.dump(p, f)
+
+
+def aide(args, timeout=3600):
+    try:
+        return subprocess.run(AIDE + args, capture_output=True, text=True, timeout=timeout).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return "erreur"
+
+
+def en_ligne():
+    for h in (("pkg.freebsd.org", 443), ("1.1.1.1", 443)):
+        try:
+            socket.create_connection(h, timeout=4).close(); return True
+        except OSError:
+            continue
+    return False
+
+
+
+# Compatibilité : étiquettes et mots-clés (la recherche « mac », « windows », « wifi », « dmg », « exe »… les retrouve).
+COMPAT = {
+ "windows": (r"^(wine|winetricks|innoextract|cabextract|dosbox|vkd3d|dxvk|7-zip|unshield|msitools)",
+             "windows exe msi wine proton directx dos",
+             ("Windows (Wine)", "Windows (Wine)", "Windows (Wine)", "Windows (Wine)", "Windows (Wine)", "Windows (Wine)", "Windows (Wine)", "Windows (Wine)", "Windows (Wine)")),
+ "apple": (r"^(hfsutils|fusefs-hfsfuse|libfsapfs|libfshfs|dmg2img|darling-dmg|libplist|libimobiledevice|usbmuxd|fusefs-ifuse|gnustep|hfsexplorer|py[0-9]*-(biplist|openstep|libplist|libimobiledevice))",
+           "mac macos apple hfs hfs+ apfs dmg plist iphone ipad ios gnustep nextstep openstep",
+           ("Mac et formats Apple", "Mac e formatos Apple", "Mac e formatos Apple", "Mac y formatos Apple", "Mac e formati Apple", "Mac und Apple-Formate", "Mac i formaty Apple", "Mac と Apple 形式", "Mac and Apple formats")),
+ "pilotes": (r"^(wifibox|wifi-firmware|gpu-firmware|drm-|nvidia-|bluez-firmware|iwmbt|asmc|asmctl|realtek-|cpu-microcode|webcamd|libva-|mesa-dri|xf86-input|xlibre-xf86-input)",
+             "pilote driver wifi wi-fi broadcom intel realtek atheros bluetooth gpu carte graphique nvidia amd radeon webcam camera trackpad ventilateur sensor",
+             ("Pilotes et matériel", "Drivers e hardware", "Drivers e hardware", "Controladores y hardware", "Driver e hardware", "Treiber und Hardware", "Sterowniki i sprzęt", "ドライバとハードウェア", "Drivers and hardware")),
+ "formats": (r"^(ffmpeg|x264|x265|libx26|fdk-aac|opus|gstreamer1-(libav|plugins-(x26|opus|fdk))|libdvd|libbluray|unrar|unar|p7zip|squashfs-tools|fusefs-(ntfs|exfat|ext2|lkl))",
+             "codec format video audio mp3 aac h264 hevc ntfs exfat ext4 zip rar 7z",
+             ("Codecs et formats", "Codecs e formatos", "Codecs e formatos", "Códecs y formatos", "Codec e formati", "Codecs und Formate", "Kodeki i formaty", "コーデックと形式", "Codecs and formats")),
+}
+_COMPAT_RE = {k: re.compile(v[0]) for k, v in COMPAT.items()}
+_etiq = {}
+
+
+def compat_de(nom):
+    """Clés de compatibilité d'un paquet (mémorisées)."""
+    r = _etiq.get(nom)
+    if r is None:
+        r = tuple(k for k, rx in _COMPAT_RE.items() if rx.search(nom))
+        _etiq[nom] = r
+    return r
+
+
+def compat_mots(nom):
+    return " ".join(COMPAT[k][1] for k in compat_de(nom))
+
+
+def compat_nom(k):
+    return COMPAT[k][2][ORDRE.index(LNG)] if LNG in ORDRE else COMPAT[k][2][-1]
+
+
+def charger_catalogue():
+    res = []
+    try:
+        with gzip.open(CATALOGUE, "rt", encoding="utf-8") as f:
+            for l in f:
+                c = l.rstrip("\n").split("\t")
+                if len(c) >= 6:
+                    res.append(c)
+    except OSError:
+        pass
+    return res
+
+
+def installes():
+    try:
+        return {l.split()[0]: l.split()[1] for l in subprocess.run(["/usr/local/sbin/pkg", "query", "-e", "%a = 0", "%n %v"], capture_output=True, text=True, timeout=30).stdout.splitlines() if l.strip()}
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+
+
+def tous_installes():
+    try:
+        return set(subprocess.run(["/usr/local/sbin/pkg", "query", "%n"], capture_output=True, text=True, timeout=30).stdout.split())
+    except (OSError, subprocess.TimeoutExpired):
+        return set()
+
+
+class Tache(QThread):
+    fini = pyqtSignal(object)
+
+    def __init__(self, fn):
+        super().__init__(); self.fn = fn
+        self.finished.connect(self.deleteLater)
+
+    def run(self):
+        self.fini.emit(self.fn())
+
+
+_gardes = set()
+
+
+def tache(fn, cb):
+    th = Tache(fn); _gardes.add(th)
+    th.fini.connect(cb); th.finished.connect(lambda: _gardes.discard(th)); th.start()
+    return th
+
+
+def rafraichir_index():
+    """Index des applications (Launchpad / Applications) et cache du menu."""
+    for cmd in (["/bin/sh", "/usr/local/sbin/pou-applications-maj"], ["kbuildsycoca6"]):
+        try:
+            subprocess.run(cmd, capture_output=True, timeout=120)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+
+
+COUL_CAT = {}
+_icones = None
+
+
+def icones_bureau():
+    """Nom de paquet (approché) -> icône de son lanceur, pour les applications installées."""
+    global _icones
+    if _icones is None:
+        _icones = {}
+        for f in glob_desktop():
+            try:
+                ic = next((l.split("=", 1)[1].strip() for l in open(f, errors="ignore") if l.startswith("Icon=")), "")
+            except OSError:
+                continue
+            if ic:
+                _icones[os.path.basename(f)[:-8].lower().split(".")[-1]] = ic
+    return _icones
+
+
+def glob_desktop():
+    import glob
+    return glob.glob("/usr/local/share/applications/*.desktop")
+
+
+def tuile(nom, cle, taille):
+    """Icône de l'application : celle de son lanceur si elle est installée, sinon une tuile colorée à sa couleur de catégorie."""
+    ic = icones_bureau().get(nom.lower())
+    if ic:
+        q = QIcon(ic) if ic.startswith("/") else QIcon.fromTheme(ic)
+        if not q.isNull():
+            return q.pixmap(taille, taille)
+    h = (sum(ord(c) for c in (cle or nom)) * 47) % 360
+    pm = QPixmap(taille, taille); pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm); p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    g = QLinearGradient(0, 0, 0, taille)
+    g.setColorAt(0, QColor.fromHsv(h, 150, 235)); g.setColorAt(1, QColor.fromHsv(h, 220, 170))
+    p.setBrush(g); p.setPen(Qt.PenStyle.NoPen); p.drawRoundedRect(0, 0, taille, taille, taille * 0.22, taille * 0.22)
+    p.setPen(QColor("white")); f = QFont(); f.setBold(True); f.setPixelSize(int(taille * 0.5)); p.setFont(f)
+    p.drawText(pm.rect(), Qt.AlignmentFlag.AlignCenter, nom[:1].upper()); p.end()
+    return pm
+
+
+_descs = None
+
+
+def description(nom):
+    """(licence, description détaillée) lue dans le catalogue hors ligne."""
+    global _descs
+    if _descs is None:
+        _descs = {}
+        try:
+            with gzip.open(CATALOGUE.replace("catalogue.tsv.gz", "catalogue-desc.tsv.gz"), "rt", encoding="utf-8") as f:
+                for l in f:
+                    c = l.rstrip("\n").split("\t", 2)
+                    if len(c) == 3:
+                        _descs[c[0]] = (c[1], c[2])
+        except OSError:
+            pass
+    return _descs.get(nom, ("", ""))
+
+
+class Fiche(QDialog):
+    """Fiche détaillée d'une application : icône, description complète, licence, taille, site, installer/retirer."""
+    def __init__(self, parent, c, installe, agir):
+        super().__init__(parent)
+        self.setWindowTitle(c[0]); self.resize(*(lambda _g: (min(560, _g.width() - 16), min(520, _g.height() - 40)))(__import__("PyQt6.QtWidgets", fromlist=["QApplication"]).QApplication.primaryScreen().availableGeometry()))
+        v = QVBoxLayout(self)
+        h = QHBoxLayout(); h.setSpacing(16)
+        im = QLabel(); im.setPixmap(tuile(c[0], c[3].split()[0] if c[3] else "", 84)); h.addWidget(im, 0, Qt.AlignmentFlag.AlignTop)
+        col = QVBoxLayout()
+        k = cat_de(c[3].split())
+        col.addWidget(QLabel("<span style='font-size:20px'><b>%s</b></span> <span style='color:gray'>%s</span>" % (c[0], c[1])))
+        col.addWidget(QLabel(c[2]))
+        lic, long = description(c[0])
+        info = [(nom_cat(k) if k else "")] + [compat_nom(x) for x in compat_de(c[0])] + [("%s : %s" % (t("d_taille"), "%s %s" % (c[5], "Mo" if LNG == "fr" else "MB")))] + ([("%s : %s" % (t("d_licence"), lic))] if lic else [])
+        sub = QLabel(" · ".join(x for x in info if x)); sub.setStyleSheet("color: gray"); col.addWidget(sub)
+        self.btn = QPushButton(t("retirer") if installe else t("installer")); self.btn.setFixedWidth(150)
+        self.btn.clicked.connect(lambda: (agir(c[0], installe, self.btn), self.close()))
+        col.addWidget(self.btn)
+        h.addLayout(col, 1); v.addLayout(h)
+        v.addWidget(QLabel("<b>%s</b>" % t("d_desc")))
+        zone = QScrollArea(); zone.setWidgetResizable(True); zone.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        d = QLabel(long or c[2]); d.setWordWrap(True); d.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft); d.setMargin(6)
+        d.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        zone.setWidget(d); v.addWidget(zone, 1)
+        if c[4].startswith("http"):
+            b = QPushButton(t("d_site")); b.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(c[4]))); v.addWidget(b, 0, Qt.AlignmentFlag.AlignLeft)
+        n = QLabel(t("d_note")); n.setWordWrap(True); n.setStyleSheet("color: gray; font-size: 11px"); v.addWidget(n)
+
+
+# ----------------------------------------------------------------------------- fenêtre
+class Ligne(QWidget):
+    def __init__(self, c, installe, cb):
+        super().__init__()
+        h = QHBoxLayout(self); h.setContentsMargins(8, 6, 8, 6); h.setSpacing(12)
+        self.c = c
+        ico = QLabel(); ico.setPixmap(tuile(c[0], c[3].split()[0] if c[3] else "", 44)); ico.setFixedSize(44, 44); h.addWidget(ico)
+        col = QVBoxLayout(); col.setSpacing(0)
+        a = QLabel("<b>%s</b>  <span style='color:gray'>%s</span>" % (c[0], c[1])); col.addWidget(a)
+        b = QLabel(c[2]); b.setStyleSheet("color: gray"); b.setWordWrap(True); col.addWidget(b)
+        k = cat_de(c[3].split())
+        pied = QLabel(((nom_cat(k) + " · ") if k else "") + "%s %s" % (c[5], "Mo" if LNG == "fr" else "MB")); pied.setStyleSheet("color: gray; font-size: 11px"); col.addWidget(pied)
+        h.addLayout(col, 1)
+        self.btn = QPushButton(t("retirer") if installe else t("installer"))
+        self.btn.clicked.connect(lambda: cb(c[0], installe, self.btn)); h.addWidget(self.btn)
+
+
+class Fenetre(QWidget):
+    PAGE = 40
+
+    def __init__(self, terme="", maj=False):
+        super().__init__()
+        self.setWindowTitle(t("titre")); self.resize(*(lambda _g: (min(780, _g.width() - 16), min(640, _g.height() - 40)))(__import__("PyQt6.QtWidgets", fromlist=["QApplication"]).QApplication.primaryScreen().availableGeometry()))
+        self.setWindowIcon(QIcon.fromTheme("system-software-install", QIcon("/usr/local/share/pou/pou-logo-couleur.png")))
+        self.cat = charger_catalogue(); self.inst = tous_installes(); self.manuels = installes()
+        self.en_ligne = None
+        v = QVBoxLayout(self)
+        self.avis = QLabel(""); self.avis.setWordWrap(True); self.avis.setStyleSheet("color: #b36b00"); self.avis.hide(); v.addWidget(self.avis)
+        self.onglets = QTabWidget(); v.addWidget(self.onglets, 1)
+        self.onglets.addTab(self.onglet_explorer(), t("t_explorer"))
+        self.onglets.addTab(self.onglet_installees(), t("t_installees"))
+        self.onglets.addTab(self.onglet_maj(), t("t_maj"))
+        if terme:
+            self.recherche.setText(terme)
+        if maj:
+            self.onglets.setCurrentIndex(2)
+        self.afficher_resultats()
+        self.onglets.currentChanged.connect(lambda i: self.afficher_installees() if i == 1 else None)
+        tache(lambda: en_ligne(), self.reseau_ok)
+        QTimer.singleShot(300, self.verifier)
+
+    def reseau_ok(self, ok):
+        self.en_ligne = ok
+        self.avis.setVisible(not ok or LIVE)
+        self.avis.setText((t("hors_ligne") if not ok else "") + ("\n" if (not ok and LIVE) else "") + (t("live_ro") if LIVE_RO else t("live") if LIVE else ""))
+
+    # -- Explorer
+    def onglet_explorer(self):
+        w = QWidget(); v = QVBoxLayout(w)
+        h = QHBoxLayout()
+        self.recherche = QLineEdit(); self.recherche.setPlaceholderText(t("rechercher")); self.recherche.setClearButtonEnabled(True)
+        self.recherche.textChanged.connect(lambda _: (setattr(self, "limite", self.PAGE), self.afficher_resultats()))
+        h.addWidget(self.recherche, 1)
+        self.combo = QComboBox(); self.combo.addItem(t("toutes"), "")
+        for k in CATS:
+            self.combo.addItem(nom_cat(k), k)
+        self.combo.currentIndexChanged.connect(lambda _: (setattr(self, "limite", self.PAGE), self.afficher_resultats()))
+        h.addWidget(self.combo)
+        self.combo_compat = QComboBox(); self.combo_compat.addItem(t("toute_compat"), "")
+        for k in COMPAT:
+            self.combo_compat.addItem(compat_nom(k), k)
+        self.combo_compat.currentIndexChanged.connect(lambda _: (setattr(self, "limite", self.PAGE), self.afficher_resultats()))
+        h.addWidget(self.combo_compat)
+        self.seul = QCheckBox(t("seulement")); self.seul.toggled.connect(lambda _: (setattr(self, "limite", self.PAGE), self.afficher_resultats()))
+        h.addWidget(self.seul)
+        v.addLayout(h)
+        self.nb = QLabel(""); self.nb.setStyleSheet("color: gray"); v.addWidget(self.nb)
+        self.liste = QListWidget(); v.addWidget(self.liste, 1)
+        self.liste.itemClicked.connect(self.ouvrir_fiche)
+        self.plus = QPushButton(t("plus")); self.plus.clicked.connect(lambda: (setattr(self, "limite", self.limite + self.PAGE), self.afficher_resultats()))
+        v.addWidget(self.plus)
+        self.limite = self.PAGE
+        self.etat_action = QLabel(""); self.etat_action.setWordWrap(True); v.addWidget(self.etat_action)
+        return w
+
+    def filtrer(self):
+        mots = [m for m in re.split(r"\s+", self.recherche.text().lower().strip()) if m]
+        cle = self.combo.currentData(); seul = self.seul.isChecked(); comp = self.combo_compat.currentData()
+        res = []
+        for c in self.cat:
+            nom = c[0]
+            if seul and nom not in self.inst:
+                continue
+            if cle and cat_de(c[3].split()) != cle:
+                continue
+            if comp and comp not in compat_de(nom):
+                continue
+            texte = (nom + " " + c[2] + " " + c[3] + " " + compat_mots(nom)).lower()
+            if any(m not in texte for m in mots):
+                continue
+            score = 0
+            for m in mots:
+                score += 100 if nom.lower() == m else 60 if nom.lower().startswith(m) else 30 if m in nom.lower() else 5
+            if not mots:
+                if cat_de(c[3].split()) is None and not comp:
+                    continue             # sans recherche : seulement les applications classées
+                score = 1000 - VEDETTES.index(nom) if nom in VEDETTES else 0
+            res.append((-score, len(nom) if mots else 0, nom, c))
+        res.sort()
+        return [r[3] for r in res]
+
+    def afficher_resultats(self):
+        res = self.filtrer()
+        self.liste.clear()
+        for c in res[:self.limite]:
+            it = QListWidgetItem(); w = Ligne(c, c[0] in self.inst, self.agir)
+            it.setSizeHint(w.sizeHint()); self.liste.addItem(it); self.liste.setItemWidget(it, w)
+        self.nb.setText(t("resultats") % len(res))
+        self.plus.setVisible(len(res) > self.limite)
+
+    def ouvrir_fiche(self, it):
+        w = self.liste.itemWidget(it)
+        if w is not None:
+            Fiche(self, w.c, w.c[0] in self.inst, self.agir).exec()
+
+    def agir(self, nom, installe, bouton):
+        if LIVE_RO:
+            self.etat_action.setText(t("live_ro")); return
+        if not installe and self.en_ligne is False:
+            self.etat_action.setText(t("hors_ligne")); return
+        bouton.setEnabled(False); self.etat_action.setText("%s : %s" % (nom, t("en_cours")))
+        def fait(_):
+            self.inst = tous_installes(); self.manuels = installes()
+            rafraichir_index()
+            try:   # nouvelle application : une seule catégorie dans le lanceur et les menus
+                subprocess.Popen(["/usr/local/bin/pou-categories"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError:
+                pass
+            self.etat_action.setText("%s : %s" % (nom, t("fait")))
+            self.afficher_resultats()
+        tache(lambda: aide(["retirer" if installe else "installer", nom]), fait)
+
+    # -- Installées
+    def onglet_installees(self):
+        w = QWidget(); v = QVBoxLayout(w)
+        self.liste_inst = QListWidget(); v.addWidget(self.liste_inst)
+        return w
+
+    def afficher_installees(self):
+        self.manuels = installes()
+        self.liste_inst.clear()
+        index = {c[0]: c for c in self.cat}
+        for n, ver in sorted(self.manuels.items()):
+            c = index.get(n, [n, ver, "", "", "", "0"])
+            it = QListWidgetItem(); w = Ligne(c, True, self.agir); it.setSizeHint(w.sizeHint())
+            self.liste_inst.addItem(it); self.liste_inst.setItemWidget(it, w)
+
+    # -- Mises à jour
+    def onglet_maj(self):
+        w = QWidget(); v = QVBoxLayout(w)
+        self.etat = QLabel(""); self.etat.setWordWrap(True); f = QFont(); f.setPointSize(12); self.etat.setFont(f); v.addWidget(self.etat)
+        self.barre = QProgressBar(); self.barre.setRange(0, 0); self.barre.hide(); v.addWidget(self.barre)
+        self.maj_liste = QListWidget(); v.addWidget(self.maj_liste, 1)
+        note = QLabel(t("src_pou")); note.setWordWrap(True); note.setStyleSheet("color: gray"); v.addWidget(note)
+        self.derniere = QLabel(""); self.derniere.setStyleSheet("color: gray"); v.addWidget(self.derniere)
+        p = prefs()
+        for cle, txt in (("AutoCheck", "a_verif"), ("AutomaticallyInstallAppUpdates", "a_apps"), ("AutoSystem", "a_sys"), ("AutoLinux", "a_linux")):
+            c = QCheckBox(t(txt)); c.setChecked(bool(p[cle]))
+            c.toggled.connect(lambda on, k=cle: sauver({**prefs(), k: on})); v.addWidget(c)
+        hb = QHBoxLayout()
+        self.bv = QPushButton(t("verifier")); self.bv.clicked.connect(self.verifier); hb.addWidget(self.bv)
+        hb.addStretch()
+        self.bt = QPushButton(t("tout")); self.bt.setDefault(True); self.bt.setEnabled(False); self.bt.clicked.connect(self.installer); hb.addWidget(self.bt)
+        v.addLayout(hb)
+        self.systeme = False; self.linux = False; self.apps = False
+        self.maj_derniere()
+        return w
+
+    def maj_derniere(self):
+        d = prefs()["LastCheck"]
+        self.derniere.setText(t("derniere") % (time.strftime("%Y-%m-%d %H:%M", time.localtime(d)) if d else t("jamais")))
+
+    def occupe(self, oui, texte=""):
+        self.barre.setVisible(oui); self.bv.setEnabled(not oui); self.bt.setEnabled(False)
+        if texte:
+            self.etat.setText(texte)
+
+    def verifier(self):
+        self.occupe(True, t("verif")); self.maj_liste.clear()
+        tache(verifier_tout, self.resultat)
+
+    def resultat(self, r):
+        self.occupe(False)
+        if r.get("reseau") is False:
+            self.etat.setText(t("hors_ligne")); self.en_ligne = False; self.avis.show(); self.avis.setText(t("hors_ligne")); return
+        self.en_ligne = True
+        self.systeme, self.apps, self.linux = r["systeme"], bool(r["apps"]), bool(r["linux"])
+        if r["systeme"]:
+            self.maj_liste.addItem(t("src_sys"))
+        for x in r["apps"]:
+            self.maj_liste.addItem("[pkg] " + x)
+        for x in r["linux"]:
+            self.maj_liste.addItem("[Linux] " + x)
+        n = len(r["apps"]) + len(r["linux"]) + (1 if r["systeme"] else 0)
+        self.etat.setText((t("dispo") % n) if n else t("ajour"))
+        self.bt.setEnabled(n > 0 and self.en_ligne)
+        sauver({**prefs(), "LastCheck": int(time.time())}); self.maj_derniere()
+
+    def installer(self):
+        if LIVE_RO:
+            self.etat.setText(t("live_ro")); return
+        self.occupe(True, t("en_cours"))
+        etapes = (["systeme"] if self.systeme else []) + (["apps"] if self.apps else []) + (["linux"] if self.linux else [])
+        def go():
+            for e in etapes:
+                aide([e])
+            rafraichir_index()
+            return True
+        def fin(_):
+            self.occupe(False, t("fait") + (("\n" + t("redem")) if self.systeme else ""))
+            self.maj_liste.clear(); self.inst = tous_installes(); self.manuels = installes()
+        tache(go, fin)
+
+
+def verifier_tout():
+    """Réunit toutes les sources : système FreeBSD, pkg, Linux (Debian). Renvoie un dictionnaire."""
+    if aide(["reseau"], 30).strip() != "oui":
+        return {"reseau": False, "systeme": False, "apps": [], "linux": []}
+    apps = aide(["verifier"], 600)
+    sys_ = aide(["systeme-verifier"], 600).strip() == "oui"
+    lin = aide(["linux-verifier"], 600)
+    return {"reseau": True, "systeme": sys_,
+            "apps": [x.strip() for x in apps.splitlines() if "->" in x],
+            "linux": [x.strip() for x in lin.splitlines() if "->" in x]}
+
+
+# ----------------------------------------------------------------------------- service d'arrière-plan
+def arriere():
+    app = QApplication(sys.argv)
+    app.setDesktopFileName("pou-boutique"); app.setQuitOnLastWindowClosed(False)
+    icone = QSystemTrayIcon(QIcon.fromTheme("system-software-update"))
+    etat = {"essais": 0}
+
+    def ouvrir():
+        subprocess.Popen([sys.argv[0], "--maj"], start_new_session=True)
+    icone.activated.connect(lambda _: ouvrir()); icone.messageClicked.connect(ouvrir)
+
+    def cycle():
+        p = prefs()
+        if LIVE or not p["AutoCheck"]:
+            return suivant(24 * 3600)
+        def travail():
+            r = verifier_tout()
+            if not r["reseau"]:
+                return r, None
+            n = len(r["apps"]) + len(r["linux"]) + (1 if r["systeme"] else 0)
+            fait = []
+            if r["apps"] and p["AutomaticallyInstallAppUpdates"]:
+                aide(["apps"]); fait.append("apps")
+            if r["linux"] and p["AutoLinux"]:
+                aide(["linux"]); fait.append("linux")
+            if r["systeme"] and p["AutoSystem"]:
+                aide(["systeme"]); fait.append("systeme")
+            if fait:
+                rafraichir_index()
+            sauver({**prefs(), "LastCheck": int(time.time())})
+            return r, (n, fait)
+        tache(travail, apres)
+
+    def apres(res):
+        r, info = res
+        if info is None:                       # hors ligne : on réessaie toutes les 5 min pendant 2 h, puis toutes les heures
+            etat["essais"] += 1
+            return suivant(300 if etat["essais"] < 24 else 3600)
+        etat["essais"] = 0
+        n, fait = info
+        restant = n - (len(r["apps"]) if "apps" in fait else 0) - (len(r["linux"]) if "linux" in fait else 0) - (1 if "systeme" in fait else 0)
+        if fait:
+            icone.show(); icone.showMessage(t("titre"), t("notif_fait") + ((" — " + t("redem")) if "systeme" in fait else ""), QSystemTrayIcon.MessageIcon.Information, 10000)
+        elif restant > 0:
+            icone.show(); icone.showMessage(t("titre"), "%s (%d)" % (t("notif"), restant), QSystemTrayIcon.MessageIcon.Information, 10000)
+        suivant(24 * 3600)
+
+    def suivant(s):
+        QTimer.singleShot(int(s * 1000), cycle)
+    suivant(90)                               # 90 s après l'ouverture de session : dès que le réseau est monté
+    sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    if "--arriere" in sys.argv:
+        arriere()
+    else:
+        app = QApplication(sys.argv)
+        app.setApplicationName("pou-boutique"); app.setDesktopFileName("pou-boutique")
+        terme = " ".join(a for a in sys.argv[1:] if not a.startswith("--"))
+        w = Fenetre(terme, "--maj" in sys.argv); w.show()
+        sys.exit(app.exec())

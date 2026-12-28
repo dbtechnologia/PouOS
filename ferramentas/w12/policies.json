@@ -1,0 +1,10 @@
+{
+  "policies": {
+    "ExtensionSettings": {
+      "plasma-browser-integration@kde.org": {
+        "installation_mode": "force_installed",
+        "install_url": "file:///usr/local/share/pou/firefox/plasma-integration.xpi"
+      }
+    }
+  }
+}

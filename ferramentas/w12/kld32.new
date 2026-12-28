@@ -1,0 +1,40 @@
+#!/bin/sh
+#
+# PROVIDE: pou_kld32
+# REQUIRE: FILESYSTEMS
+# BEFORE: pou_detect kld
+# KEYWORD: nojail
+#
+# Édition 32 bits démarrée depuis l'ISO universelle : le chargeur 64 bits ne peut lire que le noyau i386 (il ne voit pas la
+# partition 32 bits), pas ses modules. Ceux que loader.conf charge d'ordinaire (FUSE, son, Wi-Fi, Bluetooth, HID USB…) sont
+# donc chargés ici, dès que la racine est montée. Sans effet sur un système installé, où le chargeur 32 bits les charge déjà.
+. /etc/rc.subr
+
+name="pou_kld32"
+start_cmd="pou_kld32_start"
+stop_cmd=":"
+
+pou_kld32_start()
+{
+	[ "$(kenv -q pou.universel32)" = 1 ] || return 0
+	# Le noyau i386 est chargé sous le nom /boot/lua/kernel386 : le chemin des modules hérité du chargeur ne contient pas
+	# /boot/kernel, et AUCUN module ne se chargeait (souris USB/hms, son, Wi-Fi, FUSE, nullfs de l'installateur…).
+	case ";$(sysctl -n kern.module_path);" in
+	*";/boot/kernel;"*) ;;
+	*) sysctl kern.module_path="/boot/kernel;$(sysctl -n kern.module_path)" > /dev/null ;;
+	esac
+	# Clavier, souris, écran tactile (USB/HID) et FUSE tout de suite : indispensables avant l'interface graphique
+	for m in usbhid hidmap hms hkbd hmt hcons hsctrl ums fusefs cuse; do
+		kldload -n "$m" > /dev/null 2>&1
+	done
+	# Wi-Fi (chiffrement) et Bluetooth en arrière-plan : le démarrage n'attend jamais un pilote lent.
+	# Son : plus de « snd_driver » (TOUS les pilotes, y compris ceux des cartes ISA, sondés à l'aveugle) — pou-detect charge
+	# avec devmatch exactement le pilote de la carte son présente, comme pour le reste du matériel.
+	( for m in wlan_wep wlan_ccmp wlan_tkip wlan_amrr ng_hci ng_l2cap ng_btsocket ng_ubt ubtbcmfw; do
+		kldload -n "$m" > /dev/null 2>&1
+	  done ) &
+	return 0
+}
+
+load_rc_config $name
+run_rc_command "$1"

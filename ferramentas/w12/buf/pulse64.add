@@ -1,0 +1,6 @@
+
+; pouOS — tampons audio : priorité haute et fragments courts (latence faible, sans coupure)
+high-priority = yes
+realtime-scheduling = yes
+default-fragments = 4
+default-fragment-size-msec = 10

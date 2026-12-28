@@ -1,0 +1,4 @@
+[Thumbnailer Entry]
+TryExec=/usr/local/bin/gdk-pixbuf-thumbnailer
+Exec=/usr/local/bin/gdk-pixbuf-thumbnailer -s %s %u %o
+MimeType=image/jxl;
